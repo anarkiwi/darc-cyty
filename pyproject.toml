@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darc-cyty"
+version = "0.0.1"
+description = "The memory model of a 6502 program from its certified run facts: tables and their extents, overrun entries, mirrored variables and self-modified cells, records, and external memory assertions."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Josh Bailey", email = "josh@overlyspecific.com" }]
+keywords = ["6502", "6510", "memory-model", "tables", "decompiler"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: POSIX :: Linux",
+    "License :: OSI Approved :: Apache Software License",
+    "Topic :: Software Development :: Disassemblers",
+]
+dependencies = ["cloudchaymber>=0.7.1", "awhbitahl>=0.3.0", "numpy>=1.23", "tqdm>=4.60"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-xdist", "pytest-cov", "pytest-timeout", "build", "black", "pylint", "pysayme>=0.9.0"]
+
+[project.urls]
+Homepage = "https://github.com/anarkiwi/darc-cyty"
+Repository = "https://github.com/anarkiwi/darc-cyty"
+
+[tool.setuptools.packages.find]
+include = ["darc_cyty*"]
+
+[tool.pytest.ini_options]
+timeout = 60
+
+[tool.coverage.run]
+source = ["darc_cyty"]
+
+[tool.black]
+line-length = 100
+
+[tool.pylint.main]
+jobs = 0
+
+[tool.pylint.format]
+max-line-length = 100
+
+[tool.pylint."messages control"]
+disable = [
+    "missing-module-docstring",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "too-few-public-methods",
+]
+
+[tool.pysayme]
+roots = ["darc_cyty", "tests"]
+behaviour = true
+
+[tool.pysayme.ignore-dists]
+pytest = "test runner: tests call it, they do not reimplement it"
+pytest-xdist = "test runner plugin"
+pytest-cov = "test runner plugin"
+pytest-timeout = "test runner plugin"
+build = "packaging tool, never imported"
+black = "formatter, never imported"
+pylint = "linter, never imported"
+pysayme = "the gate itself"

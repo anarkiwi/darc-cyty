@@ -1,0 +1,25 @@
+# darc-cyty
+
+The memory model of a 6502 program, usually a C64 SID playroutine, from its certified run facts:
+tables and their extents, overrun entries, mirrored variables and self-modified cells, records,
+and external memory assertions with their contradictions with the facts.
+
+The stack it belongs to, its job in it and the rules it follows are described in deity-informant's
+[docs/stack.md](https://github.com/anarkiwi/deity-informant/blob/main/docs/stack.md).
+
+## Install
+
+```
+pip install darc-cyty
+```
+
+Python 3.12 or later, Linux.
+
+## Development
+
+```
+pip install -e '.[dev]'
+./check.sh
+```
+
+`check.sh` runs black, pylint, pysayme in behaviour mode and the tests with coverage.
