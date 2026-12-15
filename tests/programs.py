@@ -1,0 +1,420 @@
+"""The 6502 programs the layout tests certify, in ACME syntax."""
+
+#: Two arrays one counter reads one past their three entries: into the second, past its end.
+PARALLEL = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDX cnt
+lo:     LDA alo,X
+        STA $C000
+hi:     LDA ahi,X
+        STA $C001
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+alo:    !byte 1,2,3
+ahi:    !byte 4,5,6
+pad:    !byte 9
+end:
+"""
+#: One table two sites read from bases five apart over disjoint index values.
+OFFSET = """
+play:   LDX cnt
+        CPX #2
+        BCS far
+near:   LDA tab,X
+        JMP out
+far:    LDA tab+5,X
+out:    STA $C010
+        INX
+        CPX #8
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+tab:    !byte 0,1,2,3,4,5,6,7,8,9,10,11,12
+end:
+"""
+#: A table of low bytes a counter reads, then a byte play names only by an absolute operand.
+TYPED = """
+play:   LDX cnt
+rd:     LDA lo,X
+        STA $C000
+        LDA hi
+        STA $C001
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+lo:     !byte 1,2,3
+hi:     !byte 4
+end:
+"""
+#: A loop clears a buffer and the table after it; play then reads the table.
+SWEEP = """
+play:   LDX #0
+        LDA #0
+clr:    STA buf,X
+        INX
+        CPX #6
+        BNE clr
+        LDY cnt
+rd:     LDA tab,Y
+        STA $C010
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+buf:    !byte 7,7,7
+tab:    !byte 1,2,3
+end:
+"""
+#: Play bumps a second array from a first by a counter one past their entries; it sends `after`.
+STORES = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDX cnt
+rd:     LDA src,X
+        CLC
+        ADC #1
+wr:     STA dst,X
+        STA $C000
+        LDA after
+        STA $C001
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+src:    !byte 1,2,3
+dst:    !byte 0,0,0
+after:  !byte $55
+end:
+"""
+#: A table whose index's value flow runs over two parallel arrays into a table past them.
+ACROSS = """
+init:   LDA #0
+        STA cnt
+        STA idx
+        RTS
+play:   LDX cnt
+        LDA alo,X
+        STA $C000
+        LDA ahi,X
+        STA $C001
+        INX
+        CPX #3
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        INC idx
+        LDA idx
+        AND #$0F
+        TAY
+        LDA t,Y
+        STA $C003
+        LDA idx
+        LSR
+        AND #1
+        TAX
+        LDA u,X
+        STA $C002
+        RTS
+cnt:    !byte 0
+idx:    !byte 0
+t:      !byte 7,8
+alo:    !byte 1,2,3
+ahi:    !byte 4,5,6
+u:      !byte 9,9,9
+pad:    !byte 0,0,0,0,0,0,0,0
+end:
+"""
+#: A counter play compares before an indexed read, and a masked one it reads a second table by.
+GUARDED = """
+play:   LDX cnt
+        CPX #3
+        BCS skip
+gd:     LDA tab,X
+        STA $C010
+skip:   INX
+        CPX #5
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        LDA cnt
+        AND #1
+        TAY
+mk:     LDA two,Y
+        STA $C011
+        RTS
+cnt:    !byte 0
+tab:    !byte 1,2,3
+two:    !byte 4,5
+end:
+"""
+#: A selector the song holds masks to two bits: the run reads one entry, the code four.
+REACH = """
+init:   RTS
+play:   LDA sel
+        AND #3
+        TAX
+rd:     LDA tab,X
+        STA $C000
+        RTS
+sel:    !byte 3
+tab:    !byte 1,2,3,4
+pad:    !byte 9,9
+end:
+"""
+#: A counter wrapping from one: the run never reads the table's first entry.
+LATE = """
+init:   LDA #1
+        STA cnt
+        RTS
+play:   LDX cnt
+rd:     LDA tab,X
+        STA $C000
+        INX
+        CPX #4
+        BNE keep
+        LDX #1
+keep:   STX cnt
+        RTS
+cnt:    !byte 1
+tab:    !byte 1,2,3,4
+pad:    !byte 9,9
+end:
+"""
+#: A loop counting down to one reads a table one below its base; another table ends there.
+EARLY = """
+init:   RTS
+play:   LDX #0
+pr:     LDA prev,X
+        STA $C000
+        INX
+        CPX #2
+        BNE pr
+        LDY #3
+rd:     LDA tab-1,Y
+        STA $C001
+        DEY
+        BNE rd
+        RTS
+prev:   !byte 7,8
+tab:    !byte 1,2,3
+pad:    !byte 9,9
+end:
+"""
+#: An index the song loads runs across a neighbour table the code starts one above its base.
+SPLIT = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDY cnt
+        LDX seq,Y
+rd:     LDA tab,X
+        STA $C000
+        LDA cnt
+        AND #1
+        TAY
+        INY
+nb:     LDA next-1,Y
+        STA $C001
+        LDY cnt
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+seq:    !byte 0,4,2
+tab:    !byte 1,2,3
+next:   !byte 4,5
+pad:    !byte 9
+end:
+"""
+#: An index the song loads bounds the table its values reach.
+FLOW = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDY cnt
+        LDX seq,Y
+rd:     LDA tab,X
+        STA $C000
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+seq:    !byte 0,2,1
+tab:    !byte 1,2,3
+pad:    !byte 9,9,9,9
+end:
+"""
+#: A cursor the song steps from 0 to 2 indexes a table through a routine called twice, past
+#: one ``INY``: the routine keeps ``Y``, so each call's index is its caller's.
+CALLED = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDY cnt
+        JSR get
+        INY
+        JSR get
+        LDY cnt
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+get:
+rd:     LDA tab,Y
+        STA $C000
+        RTS
+cnt:    !byte 0
+tab:    !byte 1,2,3,4
+pad:    !byte 9,9,9,9
+end:
+"""
+#: Records of three bytes, two fields read, the last record cut by the next table.
+RECORD = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDX cnt
+f0:     LDA rec,X
+        STA $C000
+f1:     LDA rec+1,X
+        STA $C001
+        TXA
+        CLC
+        ADC #3
+        CMP #9
+        BNE keep
+        LDA #0
+keep:   STA cnt
+        LDY #0
+nx:     LDA nxt,Y
+        STA $C002
+        RTS
+cnt:    !byte 0
+rec:    !byte 1,2,0,3,4,0,5,6
+nxt:    !byte 7
+end:
+"""
+#: A routine that pulls its return address and pushes another's: its ``RTS`` jumps.
+JUMPS = """
+play:   JSR sub
+        LDX #1
+        JMP rd
+sub:    PLA
+        PLA
+        LDA #>(tgt-1)
+        PHA
+        LDA #<(tgt-1)
+        PHA
+        RTS
+tgt:    LDX #2
+rd:     LDA tab,X
+        STA $C000
+        RTS
+tab:    !byte 1,2,3
+end:
+"""
+#: A row cursor's entry the song holds picks the row: a negative one sends play to row zero.
+PATH = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDY cnt
+        LDA sel,Y
+        TAX
+        BPL rd
+        LDY #0
+rd:     LDA tab,Y
+        STA $C000
+        STX $C001
+        LDY cnt
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+sel:    !byte 0,1,$80
+tab:    !byte 1,2,3
+pad:    !byte 9
+end:
+"""
+#: Three-byte records, two whole and a third of two bytes: play sends each record's three
+#: fields, the second inside the partial record and the third past its end, the next record's
+#: second field, and a record of the table after them.
+PARTIAL = """
+init:   LDA #0
+        STA cnt
+        RTS
+play:   LDX cnt
+        LDA voice,X
+        STA $C000
+in:     LDA voice+1,X
+        STA $C001
+past:   LDA voice+2,X
+        STA $C010
+nxt:    LDA voice+4,X
+        STA $C011
+        LDA after,X
+        STA $C012
+        INX
+        INX
+        INX
+        CPX #9
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+voice:  !byte 1,2,3,4,5,6,7,8
+after:  !byte 9,10,11,12,13,14,15
+end:
+"""
+#: A counter reads one past a table into the code after it, and a second past that into the
+#: immediate operand play stores.
+CODE = """
+play:   LDX cnt
+rd:     LDA tab,X
+        STA $C000
+        INX
+        CPX #5
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        STX tail+1
+        JMP tail
+cnt:    !byte 0
+tab:    !byte 1,2,3
+tail:   LDA #0
+        STA $C001
+        RTS
+end:
+"""

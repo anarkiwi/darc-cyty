@@ -7,6 +7,11 @@ and external memory assertions with their contradictions with the facts.
 The stack it belongs to, its job in it and the rules it follows are described in deity-informant's
 [docs/stack.md](https://github.com/anarkiwi/deity-informant/blob/main/docs/stack.md).
 
+## Documentation
+
+- [docs/extents.md](docs/extents.md): `darc_cyty.extents`, table extents and their proofs,
+  overrun entries by kind, record types and declared tables.
+
 ## Install
 
 ```
