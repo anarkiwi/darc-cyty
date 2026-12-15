@@ -1,0 +1,288 @@
+"""Table extents (``docs/extents.md``): each indexed table's start and end from the code's
+dataflow over certified run facts (anchors, code index ranges, value flow, parallel arrays of an
+index family, records), block sweeps and overrun entries by kind."""
+
+import subprocess
+import sys
+
+import pytest
+
+import programs as S
+from certified import layout_of, object_at, only
+from darc_cyty import extents
+
+
+def test_parallel_arrays_end_at_the_next_and_share_its_domain():
+    """Two arrays one counter indexes are parallel: the first ends at the second's start, its
+    anchor, the second after as many entries; a read past either reaches as far as the
+    counter's code range, its overrun entries song data."""
+    lay, lb = layout_of(S.PARALLEL)
+    lo, hi = object_at(lay, lb["alo"]), object_at(lay, lb["ahi"])
+    assert (lo["end"], hi["end"]) == (lb["ahi"], lb["ahi"] + 3)
+    assert (lo["proof"]["kind"], hi["proof"]["kind"]) == ("anchor", "parallel")
+    over = {(r.pc, r.store): (r.past, r.reach) for r in lay.overruns()}
+    assert over == {
+        (lb["lo"], False): ([lb["ahi"]], lb["ahi"] + 1),
+        (lb["hi"], False): ([lb["pad"]], lb["pad"] + 1),
+    }
+    assert lay.extent(lb["lo"], False) == (lb["alo"], lb["ahi"], 1, lb["ahi"] + 1, lb["alo"])
+    assert (lo["entries"], hi["entries"]) == (
+        [[lb["ahi"]] * 2 + ["data"]],
+        [[lb["pad"]] * 2 + ["data"]],
+    )
+    assert lay.counts()["parallel"] == lay.counts()["anchor"] == 1
+    assert lay.counts()["overruns"] == 2 and lay.counts()["entries_data"] == 2
+    _, rng, _ = only(lay.families())
+    assert rng == {lb["alo"]: (0, 3), lb["ahi"]: (0, 3)}
+
+
+def test_bases_over_disjoint_index_values_are_offset_views_of_one_array():
+    """Sites a family applies to bases further apart than a stride over disjoint index values
+    view one array: neither bounds the other and nothing overruns."""
+    lay, lb = layout_of(S.OFFSET)
+    _, rng, ks = only(lay.families())
+    assert rng == {lb["tab"]: (0, 1), lb["tab"] + 5: (2, 7)}
+    arr = only(lay.arrays(rng, ks))
+    assert arr[1] == [lb["tab"], lb["tab"] + 5]
+    assert not lay.overruns() and lay.counts()["parallel"] == 0
+
+
+def test_a_byte_named_only_by_an_absolute_operand_is_no_anchor():
+    """A byte the code names only as an absolute operand starts no table: the counter's
+    table runs on to where the value flow of its index ends, and nothing overruns."""
+    lay, lb = layout_of(S.TYPED)
+    o = object_at(lay, lb["lo"])
+    assert o["end"] == lb["lo"] + 4 and o["proof"]["kind"] == "flow"
+    assert not lay.overruns() and len(lay.objects) == 1
+
+
+def test_a_loop_sweeping_across_a_table_is_a_block_operation():
+    """A loop clearing a buffer through the next table's bytes is a block operation over
+    both, not an overrun of the buffer, and the table keeps its extent."""
+    lay, lb = layout_of(S.SWEEP)
+    clr = next(pc for pc in lay.P.insn if lay.P.insn[pc][0]["mn"] == "STA" and pc < lb["rd"])
+    assert lay.block == {(clr, True)} and lay.counts()["blocks"] == 1
+    assert not lay.overruns()
+    assert object_at(lay, lb["tab"])["end"] == lb["tab"] + 3
+    assert lay.json()["blocks"] == [
+        {"pc": clr, "store": True, "first": lb["buf"], "last": lb["buf"] + 5}
+    ]
+
+
+def test_kinds_name_a_word_half_or_a_role():
+    """A device register's kind is its word half by name, else a control value; address,
+    index and code tags are their own."""
+    got = [extents.kind(t) for t in ("SID_V_FREQ_LO", "SID_V_FREQ_HI", "SID_V_CTRL")]
+    assert got == ["lo", "hi", "ctl"]
+    got = [extents.kind(t) for t in ("alo", "ahi", "index", "opcode")]
+    assert got == ["lo", "hi", "index", "opcode"]
+    assert extents.gcd_stride([4, 10, 22]) == 6 and extents.gcd_stride([3]) == 1
+
+
+@pytest.mark.parametrize("src", [S.OFFSET, S.SWEEP])
+def test_tables_no_access_overruns_have_no_overrun_sites(src):
+    """Where nothing overruns, the layout reports no overrun and no unenforced site."""
+    lay, _ = layout_of(src)
+    assert lay.json()["counts"]["overruns"] == 0
+
+
+def test_an_array_play_stores_is_a_variable_entry_of_the_array_before_it():
+    """A read one past an array into the next, which play stores, reaches a variable; the
+    store one past the second reaches song data."""
+    lay, lb = layout_of(S.STORES)
+    over = {(r.pc, r.store): (r.past, r.reach) for r in lay.overruns()}
+    assert over == {
+        (lb["rd"], False): ([lb["dst"]], lb["dst"] + 1),
+        (lb["wr"], True): ([lb["after"]], lb["after"] + 1),
+    }
+    assert object_at(lay, lb["src"])["entries"] == [[lb["dst"], lb["dst"], "variable"]]
+    assert lay.counts()["entries_variable"] == 1 and not lay.counts()["entries_data"]
+
+
+def test_a_read_past_a_table_into_code_reaches_code_and_self_modified_entries():
+    """A table ending where executed code starts reads on into an opcode play never writes,
+    then into an operand it stores: a code entry and a self-modified one."""
+    lay, lb = layout_of(S.CODE)
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["tail"], "executed")
+    assert o["entries"] == [[lb["tail"], lb["tail"], "code"], [lb["tail"] + 1] * 2 + ["smc"]]
+    [r] = lay.overruns()
+    assert (r.pc, r.past, r.reach) == (lb["rd"], [lb["tail"], lb["tail"] + 1], lb["tail"] + 2)
+    assert lay.counts()["entries_code"] == lay.counts()["entries_smc"] == 1
+
+
+def test_parallel_arrays_are_fields_of_one_record_type_with_its_words():
+    """An index family's adjacent arrays are the fields of one record type over its index
+    domain; a low and a high byte field of the same values are one word."""
+    lay, lb = layout_of(S.PARALLEL)
+    t = only(lay.types)
+    assert [(f["start"], f["end"]) for f in t["fields"]] == [
+        (lb["alo"], lb["ahi"]),
+        (lb["ahi"], lb["ahi"] + 3),
+    ]
+    assert t["records"] == 3 and t["words"] == [[lb["alo"], lb["ahi"]]]
+    assert lay.json()["types"][0]["fields"][0] == [lb["alo"], lb["ahi"] - 1, ["V_LO"]]
+    assert not layout_of(S.OFFSET)[0].types and not layout_of(S.TYPED)[0].types
+
+
+def test_a_word_pairs_a_low_field_with_a_high_field_of_its_values():
+    """A field taken only as low halves pairs with a field taken as their high halves, one
+    never taken as low halves first, each field in one pair; address halves pair only at one
+    sink; fields of other values or of no halves pair with none."""
+    fields = [
+        {"start": 1, "tags": ["X_LO"]},
+        {"start": 2, "tags": ["Y_HI"]},
+        {"start": 3, "tags": ["X_HI", "X_LO"]},
+        {"start": 4, "tags": ["alo"]},
+        {"start": 5, "tags": ["ahi", "index"]},
+        {"start": 6, "tags": ["X_HI"]},
+    ]
+    assert extents.words(fields) == [[1, 6], [4, 5]]
+    ptrs = [
+        {"start": 1, "tags": ["alo"], "sinks": {"alo": {0x10}}},
+        {"start": 2, "tags": ["ahi"], "sinks": {"ahi": {0x20}}},
+        {"start": 3, "tags": ["ahi"], "sinks": {"ahi": {0x10}}},
+    ]
+    assert extents.words(ptrs) == [[1, 3]]
+    assert extents.stem("SID_V_FREQ_HI") == ("SID_V_FREQ", 1) and extents.stem("index") is None
+
+
+def test_a_compare_or_mask_limiting_the_index_bounds_a_table():
+    """An index the code compares with an immediate before the access, or masks, bounds the
+    table it reads: its code index range ends it where no anchor comes first."""
+    lay, lb = layout_of(S.GUARDED)
+    gd, mk = lay.code[lb["gd"]], lay.code[lb["mk"]]
+    assert gd.values[-1] + 1 == 3 and mk.values[-1] + 1 == 2
+    assert any("compares X with #$03" in w for w in gd.why)
+    assert object_at(lay, lb["tab"])["proof"]["kind"] == "anchor"
+    two = object_at(lay, lb["two"])
+    assert two["end"] == lb["two"] + 2 and two["proof"]["kind"] == "range"
+    assert lay.counts()["range"] == 1 and lay.counts()["disagreements"] == 0
+
+
+def test_a_code_range_past_where_the_value_flow_ends_a_table_is_a_disagreement():
+    """A masked index the code lets past the end its value flow gives is reported, not
+    chosen between."""
+    src = S.TYPED.replace(
+        "rd:     LDA lo,X", "        TXA\n        AND #7\n        TAX\nrd:     LDA lo,X"
+    )
+    lay, lb = layout_of(src)
+    [d] = lay.json()["disagreements"]
+    assert (d["proof"], d["end"], d["guard"]) == ("flow", lb["lo"] + 4, lb["lo"] + 8)
+    assert lay.counts()["disagreements"] == 1
+
+
+def test_a_table_the_run_reads_one_entry_of_spans_its_code_range():
+    """A selector the song holds masked to two bits: the run reads one entry, the code four,
+    and the table holds all four (``range``), the byte after it its own."""
+    lay, lb = layout_of(S.REACH)
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["pad"], "range")
+    assert lay.site[(lb["rd"], False)]["ix"] == {3} and not lay.overruns()
+
+
+def test_a_table_starts_at_its_base_where_the_run_reads_it_from_its_second_entry():
+    """A counter wrapping from one never reads the first entry the code indexes from: the
+    table starts at its base (``base``) and its index's value flow ends it."""
+    lay, lb = layout_of(S.LATE)
+    o = object_at(lay, lb["tab"])
+    assert min(lay.site[(lb["rd"], False)]["ix"]) == 1
+    assert (o["begin"]["kind"], o["end"], o["proof"]["kind"]) == ("base", lb["pad"], "flow")
+
+
+def test_a_read_below_its_base_starts_the_table_where_the_code_range_does():
+    """``tab-1,Y`` over one to three starts its table at ``tab`` (``range``), which ends the
+    table before it there (``anchor``)."""
+    lay, lb = layout_of(S.EARLY)
+    prev, tab = object_at(lay, lb["prev"]), object_at(lay, lb["tab"])
+    assert (prev["end"], prev["proof"]["kind"]) == (lb["tab"], "anchor")
+    assert (tab["begin"]["kind"], tab["end"]) == ("range", lb["pad"])
+    assert lay.counts()["begin_range"] == 1 and not lay.overruns()
+
+
+def test_a_table_the_code_starts_splits_a_neighbour_read_across_it():
+    """An index the song loads reads across a neighbour the code starts one above its base:
+    the two are objects of their own, the read past the first reading on into the
+    neighbour's bytes, as far as the values the song's sequence holds reach."""
+    lay, lb = layout_of(S.SPLIT)
+    tab, nxt = object_at(lay, lb["tab"]), object_at(lay, lb["next"])
+    assert (tab["end"], tab["proof"]["kind"], nxt["begin"]["kind"]) == (
+        lb["next"],
+        "anchor",
+        "range",
+    )
+    [r] = lay.overruns()
+    assert (r.pc, r.past, r.reach) == (lb["rd"], [lb["next"] + 1], lb["next"] + 2)
+
+
+def test_an_index_the_song_loads_is_bounded_by_the_values_it_loads():
+    """An index loaded from the song's sequence, every byte to the code, takes the values the
+    sequence holds: they end its table (``flow``)."""
+    lay, lb = layout_of(S.FLOW)
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["pad"], "flow")
+    assert lay.values((lb["rd"], False)) == list(range(256))
+    assert lay.values((lb["rd"], False), flow=True) == [0, 1, 2]
+    assert not lay.disagree and lay.counts()["flow"] == 1
+
+
+def test_a_routine_called_with_its_callers_index_takes_each_callers_values():
+    """The value flow returns from a call the caller's registers the routine never writes, so
+    an index stepped between two calls of a routine stays the song's cursor and one past it."""
+    lay, lb = layout_of(S.CALLED)
+    assert lay.values((lb["rd"], False), flow=True) == [0, 1, 2, 3]
+    g = lay.P.graph.called()
+    assert g.maydef == {lb["get"]: {0}} and lb["get"] + 6 in g.rets
+    assert lay.reach((lb["rd"], False)) == lb["pad"]
+
+
+def test_a_return_the_runs_take_elsewhere_keeps_its_edges():
+    """A routine whose return the runs take to no return node of its callers (it pushed
+    another address) is no call: its call and return stay the runs' edges."""
+    lay, lb = layout_of(S.JUMPS)
+    g = lay.P.graph.called()
+    assert not g.calls and not g.rets and g.succ[lb["tgt"] - 1] == [lb["tgt"]]
+    assert lay.values((lb["rd"], False), flow=True) == [2]
+
+
+def test_a_record_the_next_table_cuts_keeps_its_fields_before_it():
+    """Records of three bytes, two fields read, end at the next table's start inside the
+    last record, and neither field reads past it."""
+    lay, lb = layout_of(S.RECORD)
+    o = object_at(lay, lb["rec"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["nxt"], "anchor")
+    [t] = [lay.tables[j] for j in o["tables"]]
+    assert t.stride == 3
+    assert not lay.overruns() and not o["entries"]
+
+
+def test_a_branch_on_a_loaded_entry_keeps_the_indexes_whose_entries_take_it():
+    """A branch on an entry loaded by the row cursor keeps the rows whose entries take its
+    edge: past it the cursor reads the table only at rows of positive entries, so the value
+    flow ends the table before the row the negative entry sends elsewhere."""
+    lay, lb = layout_of(S.PATH)
+    assert lay.values((lb["rd"], False), flow=True) == [0, 1]
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["tab"] + 2, "flow")
+
+
+def test_a_table_past_one_its_object_does_not_hold_is_its_own_object():
+    """A table's value flow running through the first of two parallel arrays into the second
+    holds the first and stops at the second, its partner: the table past them is no table of
+    its object, each object holding its tables' bytes."""
+    lay, lb = layout_of(S.ACROSS)
+    got = {o["start"]: [lay.tables[j].start for j in o["tables"]] for o in lay.objects}
+    assert got == {lb["t"]: [lb["t"], lb["alo"]], lb["ahi"]: [lb["ahi"]], lb["u"]: [lb["u"]]}
+    for o in lay.objects:
+        assert all(o["start"] <= lay.tables[j].start < o["end"] for j in o["tables"])
+
+
+@pytest.mark.parametrize("module", ["cloudchaymber.masks", "darc_cyty.extents"])
+def test_imports_first(module):
+    """Each module imports first in a fresh interpreter: extents and masks form no cycle."""
+    subprocess.run([sys.executable, "-c", f"import {module}"], check=True)
+
+
+def test_an_access_is_named_by_its_direction_and_instruction():
+    """A store is W and a load R, before its instruction's address."""
+    assert extents.label(0x1234, True) == "W$1234" and extents.label(0x10, False) == "R$0010"
