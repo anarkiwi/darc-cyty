@@ -249,49 +249,61 @@ next:   !byte 4,5
 pad:    !byte 9
 end:
 """
-#: An index the song loads bounds the table its values reach.
+#: A cursor stepping 0 to 3 loads an index from the song's sequence; on the fourth row a flag
+#: play set on the third skips the table read, so the runs never index the table by the last
+#: entry the sequence holds.
 FLOW = """
-init:   LDA #0
-        STA cnt
-        RTS
 play:   LDY cnt
         LDX seq,Y
+        LDA last
+        BNE skip
 rd:     LDA tab,X
         STA $C000
+skip:   LDA #0
         INY
         CPY #3
+        BNE notl
+        LDA #1
+notl:   STA last
+        CPY #4
         BNE keep
         LDY #0
 keep:   STY cnt
         RTS
 cnt:    !byte 0
-seq:    !byte 0,2,1
+last:   !byte 0
+seq:    !byte 0,1,2,5
 tab:    !byte 1,2,3
 pad:    !byte 9,9,9,9
 end:
 """
-#: A cursor the song steps from 0 to 2 indexes a table through a routine called twice, past
-#: one ``INY``: the routine keeps ``Y``, so each call's index is its caller's.
+#: A cursor stepping 0 to 2 indexes a table through a routine that keeps ``Y``; on the frame a
+#: flag marks (the cursor at 0) play calls it again three past the cursor.
 CALLED = """
-init:   LDA #0
-        STA cnt
-        RTS
 play:   LDY cnt
         JSR get
+        LDA lead
+        BEQ done
+        INY
+        INY
         INY
         JSR get
+done:   LDA #0
         LDY cnt
         INY
         CPY #3
         BNE keep
         LDY #0
+        LDA #1
 keep:   STY cnt
+        STA lead
         RTS
 get:
 rd:     LDA tab,Y
         STA $C000
         RTS
 cnt:    !byte 0
+lead:   !byte 1
 tab:    !byte 1,2,3,4
 pad:    !byte 9,9,9,9
 end:
