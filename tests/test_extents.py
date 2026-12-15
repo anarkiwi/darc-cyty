@@ -203,7 +203,7 @@ def test_a_read_below_its_base_starts_the_table_where_the_code_range_does():
 def test_a_table_the_code_starts_splits_a_neighbour_read_across_it():
     """An index the song loads reads across a neighbour the code starts one above its base:
     the two are objects of their own, the read past the first reading on into the
-    neighbour's bytes, as far as the values the song's sequence holds reach."""
+    neighbour's bytes, as far as the indexes the runs take reach."""
     lay, lb = layout_of(S.SPLIT)
     tab, nxt = object_at(lay, lb["tab"]), object_at(lay, lb["next"])
     assert (tab["end"], tab["proof"]["kind"], nxt["begin"]["kind"]) == (
@@ -215,34 +215,43 @@ def test_a_table_the_code_starts_splits_a_neighbour_read_across_it():
     assert (r.pc, r.past, r.reach) == (lb["rd"], [lb["next"] + 1], lb["next"] + 2)
 
 
-def test_an_index_the_song_loads_is_bounded_by_the_values_it_loads():
-    """An index loaded from the song's sequence, every byte to the code, takes the values the
-    sequence holds: they end its table (``flow``)."""
+def test_an_index_the_song_loads_is_bounded_by_the_indexes_the_runs_take():
+    """An index loaded from the song's sequence, every byte to the code, takes at the table read
+    the indexes the certified runs take there: they end its table (``flow``). The sequence's
+    last entry, loaded on a row that skips the read, bounds nothing."""
     lay, lb = layout_of(S.FLOW)
+    k = (lb["rd"], False)
+    assert lay.values(k) == list(range(256))
+    assert lay.values(k, flow=True) == sorted(lay.site[k]["ix"]) == [0, 1, 2]
     o = object_at(lay, lb["tab"])
     assert (o["end"], o["proof"]["kind"]) == (lb["pad"], "flow")
-    assert lay.values((lb["rd"], False)) == list(range(256))
-    assert lay.values((lb["rd"], False), flow=True) == [0, 1, 2]
+    assert lay.reach(k) == lb["pad"] and not lay.overruns()
     assert not lay.disagree and lay.counts()["flow"] == 1
 
 
-def test_a_routine_called_with_its_callers_index_takes_each_callers_values():
-    """The value flow returns from a call the caller's registers the routine never writes, so
-    an index stepped between two calls of a routine stays the song's cursor and one past it."""
+def test_a_routine_called_with_its_callers_index_takes_each_callers_runs():
+    """A routine reading a table by the index its callers pass takes the indexes the runs
+    take at it from every call: the cursor's and, on the one frame that calls it again,
+    three past the cursor's value there, not past every value the cursor takes."""
     lay, lb = layout_of(S.CALLED)
     assert lay.values((lb["rd"], False), flow=True) == [0, 1, 2, 3]
     g = lay.P.graph.called()
     assert g.maydef == {lb["get"]: {0}} and lb["get"] + 6 in g.rets
     assert lay.reach((lb["rd"], False)) == lb["pad"]
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["pad"], "flow")
 
 
 def test_a_return_the_runs_take_elsewhere_keeps_its_edges():
     """A routine whose return the runs take to no return node of its callers (it pushed
-    another address) is no call: its call and return stay the runs' edges."""
+    another address) is no call: its call and return stay the runs' edges, so the code's
+    range over them never reaches the index its caller would set."""
     lay, lb = layout_of(S.JUMPS)
     g = lay.P.graph.called()
     assert not g.calls and not g.rets and g.succ[lb["tgt"] - 1] == [lb["tgt"]]
-    assert lay.values((lb["rd"], False), flow=True) == [2]
+    k = (lb["rd"], False)
+    assert lay.values(k) == lay.values(k, flow=True) == [2]
+    assert not lay.contradicted
 
 
 def test_a_record_the_next_table_cuts_keeps_its_fields_before_it():
@@ -257,11 +266,13 @@ def test_a_record_the_next_table_cuts_keeps_its_fields_before_it():
 
 
 def test_a_branch_on_a_loaded_entry_keeps_the_indexes_whose_entries_take_it():
-    """A branch on an entry loaded by the row cursor keeps the rows whose entries take its
-    edge: past it the cursor reads the table only at rows of positive entries, so the value
-    flow ends the table before the row the negative entry sends elsewhere."""
+    """A branch on an entry loaded by the row cursor sends play to row zero on the negative
+    entry: the runs read the table only at rows of positive entries, so the value flow ends
+    the table before the row the cursor's code range still reaches."""
     lay, lb = layout_of(S.PATH)
-    assert lay.values((lb["rd"], False), flow=True) == [0, 1]
+    k = (lb["rd"], False)
+    assert lay.values(k, flow=True) == [0, 1]
+    assert 2 in lay.values(k)
     o = object_at(lay, lb["tab"])
     assert (o["end"], o["proof"]["kind"]) == (lb["tab"] + 2, "flow")
 
