@@ -27,8 +27,9 @@ BOUNDED = 0x200
 @dataclass(frozen=True)
 class Mirror:
     """A store of a cell whose bytes a view read's certified runs read: the store at ``pc``
-    writes ``lo``-``hi`` (inclusive), the view read at ``load`` from ``base`` reaches
-    ``span`` (inclusive); ``always`` where every address the store takes lies in it."""
+    writes ``lo``-``hi`` (inclusive), the view read at ``load`` from ``base`` reaches ``span``
+    (inclusive), ``first`` the least byte its runs read there up to ``hi``; ``always`` where
+    every address the store takes lies in the span."""
 
     pc: int
     lo: int
@@ -36,6 +37,7 @@ class Mirror:
     load: int
     base: int
     span: tuple
+    first: int
     always: bool
 
     def json(self):
@@ -46,6 +48,7 @@ class Mirror:
             "load": self.load,
             "base": self.base,
             "span": list(self.span),
+            "first": self.first,
             "always": self.always,
         }
 
@@ -287,6 +290,7 @@ def _mirrors(got, views, acc):
         whole = [s for s in met if s[0] <= lo and hi <= s[1]]
         best = max(whole or met, key=lambda s: (s[0], -s[1]), default=None)
         if best is not None:
-            b, t, load, _ = best
-            out.append(Mirror(pc, lo, hi, load, b, (b, t), all(b <= a <= t for a in pts)))
+            b, t, load, reads = best
+            first = min((a for a in reads if a <= hi), default=b)
+            out.append(Mirror(pc, lo, hi, load, b, (b, t), first, all(b <= a <= t for a in pts)))
     return out, past

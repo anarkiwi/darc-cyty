@@ -34,6 +34,7 @@ def test_a_cell_store_a_view_read_sees_is_mirrored():
     m = only(got.mirrors_of(lb["pat"]))
     assert (m.lo, m.hi, m.load, m.base) == (lb["op"] + 1, lb["op"] + 1, lb["rd"], lb["tab"])
     assert m.always and m.span[0] == lb["tab"] and m.span[1] >= lb["op"] + 1
+    assert m.first == lb["tab"]
     assert got.json()["mirrors"] == [m.json()]
     assert not got.unmirrorable
 
