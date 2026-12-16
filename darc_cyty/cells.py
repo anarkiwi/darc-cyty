@@ -257,8 +257,8 @@ def cells(lay, candidates=None):
 
 def _decided(got, found, views, acc, loaded):  # pylint: disable=too-many-arguments
     """``got`` less its cells no load reads nor view read sees (``unread``; ``loaded`` the
-    bytes the runs load, a pointer's bytes among them, and fetch as code), with the mirrors of every store of a
-    cell a view read sees."""
+    bytes the runs load, a pointer's bytes among them, and fetch as code), with the mirrors
+    of every store of a cell a view read sees."""
     seen = set(loaded)
     for _, _, reads in views.values():
         seen |= reads
