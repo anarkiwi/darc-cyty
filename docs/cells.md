@@ -11,13 +11,14 @@ and emits no C: deity-informant names, places and prints what it decides
 
 Each data access of an executed instruction, outside the volatile ranges and the stack page, takes
 the addresses the facts give it (`Facts.accesses`; an indirect load its data slot's only). Sites at
-one place of copies of a straight block (`extents.copies`: the same opcodes, `COPY` or more) are a
+one place of copies of a straight block (cloudchaymber's `flow.graph.copies`: the same opcodes, `COPY` or more) are a
 family.
 
 | Access | Its bytes |
 | --- | --- |
 | one address, alone | a scalar candidate |
 | one address per copy, the family's addresses distinct | a field candidate: the family's bytes, one per copy |
+| an indexed access whose addresses are all candidates, each at least 2 from the next (one per record) | a field candidate: its bytes, one per record |
 | an indexed load of a table object, past the bytes it indexes | a view read: the bytes it reads stay candidates |
 | any other indexed access | view bytes, `indexed` (`pointer` where they span `BOUNDED` or more) |
 | an indirect access | view bytes, `pointer` |

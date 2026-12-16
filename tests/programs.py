@@ -510,3 +510,23 @@ d0:     !byte 7
 d1:     !byte 8
 end:
 """
+
+#: Play steps a field of three records seven bytes apart through one routine called with each
+#: record's offset in ``X``: one access reaching one address per record.
+RECORDS = """
+play:   LDX #0
+        JSR rec
+        LDX #7
+        JSR rec
+        LDX #14
+        JSR rec
+        RTS
+rec:    LDA recs+1,X
+        CLC
+        ADC #1
+        AND #3
+        STA recs+1,X
+        STA $C000
+        RTS
+recs:   !byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+"""

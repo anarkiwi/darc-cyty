@@ -236,8 +236,11 @@ def cells(lay, candidates=None):
             if candidates[next(iter(at))]:
                 found.append(([k], sorted(at)))
             continue
-        ext = lay.extent(*k) if k in lay.site else None
         own = sorted(at)
+        if mode[k[0]] in INDEXED_MODES and candidates[own].all() and min(np.diff(own)) >= 2:
+            found.append(([k], own))
+            continue
+        ext = lay.extent(*k) if k in lay.site else None
         if ext is not None:
             own = [a for a in own if ext[0] <= a < ext[1] or k[1] or not candidates[a]]
         kind = INDEXED if own and own[-1] - own[0] < BOUNDED else POINTER

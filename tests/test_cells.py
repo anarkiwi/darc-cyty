@@ -2,6 +2,7 @@
 cells, and the mirrors of cell stores a view read sees; pointers and address tables."""
 
 import numpy as np
+from cloudchaymber import masks
 
 import programs as S
 from certified import layout_of, only
@@ -57,3 +58,13 @@ def test_pointers_and_address_tables():
     t = only(lay.address_tables())
     assert (t["pointer"], t["lo"], t["hi"], t["entries"]) == (0xFB, lb["lo"], lb["hi"], [0, 1])
     assert lay.json()["address_tables"] == [t]
+
+
+def test_an_access_reaching_one_address_per_record_is_a_field():
+    """One routine's access at a record offset in ``X``, its addresses seven apart, is a field
+    of the records; an access whose addresses are adjacent is a view's."""
+    lay, lb = layout_of(S.RECORDS)
+    got = C.cells(lay, masks.mask(at=range(lb["recs"], lb["recs"] + 21)))
+    ((bases, fields),) = got.structs
+    assert bases.tolist() == [lb["recs"] + 1, lb["recs"] + 8, lb["recs"] + 15] and fields == [0]
+    assert got.field_of([lb["recs"] + 1, lb["recs"] + 8, lb["recs"] + 15])[:2] == (0, 0)
