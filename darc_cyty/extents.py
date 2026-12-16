@@ -9,16 +9,17 @@ from __future__ import annotations
 import collections
 from dataclasses import dataclass, field
 
+import numpy as np
+from awhbitahl.facts import footprint
 from cloudchaymber import masks
 from cloudchaymber.flow import memory, semantics
 from cloudchaymber.flow.graph import Graph, UnionFind, branch_target
 from cloudchaymber.flow.lattice import Bits, Tags
+from cloudchaymber.flow.memory import INDEXED
 from cloudchaymber.flow.solve import solve
 
 __all__ = ["Layout", "Overrun", "Program", "layout", "KINDS", "PROOFS", "ENTRIES"]
 
-#: Indexed absolute and zero-page modes.
-INDEXED = frozenset({"absx", "absy", "zpx", "zpy"})
 REGS = ("A", "X", "Y")
 FLAGS = ("N", "Z", "C")
 #: Locations that hold no data value.
@@ -105,19 +106,14 @@ class Program:  # pylint: disable=too-many-instance-attributes
         self.entries = sorted(set(entries) & set(facts.executed))
         self.volatile = [tuple(r) for r in volatile]
         self.names = names
-        self.stored = set()
-        for (_, s), at in facts.accesses.items():
-            if s:
-                self.stored.update(at)
+        _, stored, code = footprint(facts, self.mem)
+        self.stored = set(np.flatnonzero(stored).tolist())
+        self.code = set(np.flatnonzero(code).tolist())
         slots = collections.defaultdict(list)
         for (pc, store, i), at in facts.slots.items():
             slots[pc].append((i, store, frozenset(at)))
         self.slots = {pc: sorted(v) for pc, v in slots.items()}
-        self.code, self.insn = set(), {}
-        for pc in sorted(facts.executed):
-            self.insn[pc] = self._decode(pc)
-            for v in self.insn[pc]:
-                self.code.update(range(pc, pc + v["len"]))
+        self.insn = {pc: self._decode(pc) for pc in sorted(facts.executed)}
         self.fixed = {a for a in self.code if a in facts.executed or a not in self.stored}
         self.succ = collections.defaultdict(set)
         for a, b in facts.edges:

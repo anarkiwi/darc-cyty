@@ -28,7 +28,8 @@ register at an address) types device stores.
 
 ## Dataflow
 
-`Program` decodes each executed instruction in each form its fetches held
+`Program` takes the bytes play stores and the bytes of its instructions (`stored`, `code`) from
+awhbitahl's `facts.footprint`, decodes each executed instruction in each form its fetches held
 (`flow.semantics.instance`), with its accesses at the locations the facts give, and finds
 reaching definitions over the executed edges as bitsets ([flow](https://github.com/anarkiwi/cloudchaymber/blob/v0.2.0/docs/flow.md#solving)), an exit
 reaching each entry through memory only. A branch on a register's zero takes the edge where it is zero with that register a
