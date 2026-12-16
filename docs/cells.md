@@ -1,0 +1,43 @@
+# Cells and mirrors
+
+`darc_cyty.cells.cells(layout, candidates=None)` decides, from the certified run facts of a
+`Layout` alone, which bytes a lift may hold apart as variables and where a store to one must also
+reach a table's view. `candidates` is a mask of the bytes the caller may hold apart (default: the
+bytes the runs store); the volatile ranges and the stack page are never candidates. It runs no code
+and emits no C: deity-informant names, places and prints what it decides
+([cgen](https://github.com/anarkiwi/deity-informant/blob/main/docs/cgen.md)).
+
+## Accesses
+
+Each data access of an executed instruction, outside the volatile ranges and the stack page, takes
+the addresses the facts give it (`Facts.accesses`; an indirect load its data slot's only). Sites at
+one place of copies of a straight block (`extents.copies`: the same opcodes, `COPY` or more) are a
+family.
+
+| Access | Its bytes |
+| --- | --- |
+| one address, alone | a scalar candidate |
+| one address per copy, the family's addresses distinct | a field candidate: the family's bytes, one per copy |
+| an indexed load of a table object, past the bytes it indexes | a view read: the bytes it reads stay candidates |
+| any other indexed access | view bytes, `indexed` (`pointer` where they span `BOUNDED` or more) |
+| an indirect access | view bytes, `pointer` |
+
+## Cells
+
+`Cells.scalars` are the candidates every access reaches at one constant address. Families alike up
+to a translation, less than their least gap between copies apart, are the fields of one struct of
+arrays (`Cells.structs`: the copies' origins and the fields' offsets). A family meeting a view byte
+or another struct's bytes is no field (`family`). `Cells.why` gives the reason a byte stays a byte
+(`WHY`). A cell no load reads, nor a view read sees, is `unread`: its stores may be dropped.
+
+## Mirrors
+
+A view read is an indexed load of a table object (`Layout.extent`) whose certified runs, or proven
+reach, pass the bytes it indexes; its span is its base to the last byte it may reach. A store of a
+cell gets a `Mirror` into the view of a load whose span meets the store's certified addresses and
+whose certified runs read one of them: the nearest whose span holds them all, else the nearest
+meeting them. `always` holds where every address the store takes lies in the span, so the mirror
+needs no guard. A view read reaching past the address space is `unmirrorable`.
+
+`Cells.json()` lists the scalars, structs, unread cells, mirrors and unmirrorable reads;
+`Cells.counts(candidates)` counts them, and the bytes left bytes by `WHY`.

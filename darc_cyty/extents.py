@@ -10,7 +10,7 @@ import collections
 from dataclasses import dataclass, field
 
 import numpy as np
-from awhbitahl.facts import footprint
+from awhbitahl.facts import footprint, song_data
 from cloudchaymber import masks
 from cloudchaymber.flow import memory, semantics
 from cloudchaymber.flow.graph import Graph, UnionFind, branch_target
@@ -40,7 +40,7 @@ COPY = 4
 #: The kinds of an overrun entry, the byte past its table a site's proven index reaches: song
 #: data, unchanging code (executed, never written), a variable (play writes it), a
 #: self-modified code byte (executed and written), a volatile or stack byte (a diagnostic).
-ENTRIES = ("data", "code", "variable", "smc", "volatile")
+ENTRIES = ("data", "code", "variable", "smc", "volatile", "unread")
 
 
 def kind(tag):
@@ -107,6 +107,7 @@ class Program:  # pylint: disable=too-many-instance-attributes
         self.volatile = [tuple(r) for r in volatile]
         self.names = names
         _, stored, code = footprint(facts, self.mem)
+        self.song = song_data(facts, self.mem)
         self.stored = set(np.flatnonzero(stored).tolist())
         self.code = set(np.flatnonzero(code).tolist())
         slots = collections.defaultdict(list)
@@ -1094,12 +1095,14 @@ class Layout:  # pylint: disable=too-many-instance-attributes
     def kind(self, a):
         """The :data:`ENTRIES` kind of byte ``a`` by the run facts: volatile (or the stack
         page), self-modified code (executed and written), a variable (written), unchanging
-        code (executed), else data."""
+        code (executed), song data (awhbitahl's ``song_data``), else unread."""
         P = self.P
         if P.device(a) or P.stack(a):
             return "volatile"
         w, x = a in P.stored, a in P.code
-        return "smc" if w and x else "variable" if w else "code" if x else "data"
+        if w or x:
+            return "smc" if w and x else "variable" if w else "code"
+        return "data" if P.song[a] else "unread"
 
     def entries(self, o):
         """``[[lo, hi, kind]]`` (``hi`` inclusive): object ``o``'s overrun entries, from its
@@ -1156,6 +1159,60 @@ class Layout:  # pylint: disable=too-many-instance-attributes
             max(end, self.reach(k)),
             self.site[k]["base"],
         )
+
+    def pointers(self):
+        """``[{pc, store, pointer, targets, index}]`` of each ``(zp),Y`` or ``(zp,X)`` access:
+        the bytes its pointer is read from, the pointer values its certified runs take and
+        the least and greatest index added to them."""
+        out = []
+        for (pc, store, i), pairs in sorted(self.P.f.bases.items()):
+            forms = self.P.insn.get(pc)
+            if not forms or forms[0]["mode"] not in ("indx", "indy") or not pairs:
+                continue
+            slots = self.P.slots.get(pc, [])
+            held = sorted({a for j, s, at in slots if not s and j < i for a in at})
+            ix = sorted({x for _, x in pairs})
+            out.append(
+                {
+                    "pc": pc,
+                    "store": store,
+                    "pointer": held,
+                    "targets": sorted({b for b, _ in pairs}),
+                    "index": [ix[0], ix[-1]],
+                }
+            )
+        return out
+
+    def address_tables(self):
+        """``[{pointer, lo, hi, entries}]``: each ``(zp),Y`` pointer pair whose bytes stores
+        take from two indexed loads of one index (split tables of low and high bytes), the
+        index values the certified runs take at the low table's load."""
+        P, out = self.P, {}
+        by = collections.defaultdict(list)
+        for (pc, store), at in P.f.accesses.items():
+            if store and len(at) == 1 and pc in P.insn:
+                by[next(iter(at))].append(pc)
+        for p in sorted({r["pointer"][0] for r in self.pointers() if r["pointer"]}):
+            got = [self._table_loads(by.get(p + h, ())) for h in (0, 1)]
+            for lo_k in got[0]:
+                for hi_k in got[1]:
+                    if P.index_defs(lo_k[0]) != P.index_defs(hi_k[0]):
+                        continue
+                    lo, hi = self.site[lo_k]["base"], self.site[hi_k]["base"]
+                    entries = sorted(self.site[lo_k]["ix"])
+                    out[(p, lo, hi)] = {"pointer": p, "lo": lo, "hi": hi, "entries": entries}
+        return list(out.values())
+
+    def _table_loads(self, stores):
+        """The indexed load sites whose values the stores at ``stores`` write."""
+        P, out = self.P, set()
+        for pc in stores:
+            reg = {"STA": "A", "STX": "X", "STY": "Y"}.get(P.insn[pc][0]["mn"])
+            for d in P.sources(pc, reg) if reg else ():
+                q = P.defs[d][0]
+                if isinstance(q, int) and (q, False) in self.site:
+                    out.add((q, False))
+        return sorted(out)
 
     def patched(self, pc):
         """Whether a store of the runs may write an operand byte of the instruction at ``pc``."""
@@ -1272,6 +1329,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes
             "objects": objs,
             "blocks": blocks,
             "types": types,
+            "pointers": self.pointers(),
+            "address_tables": self.address_tables(),
             "disagreements": self.disagree,
             "volatile_entries": self.volatile_entries(),
             "ranges": self.range_json(),

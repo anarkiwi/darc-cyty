@@ -155,14 +155,15 @@ latter is song data). Each overrun entry has a kind by the run facts (`Layout.ki
 
 | Kind | Byte |
 | --- | --- |
-| `data` | song data: no run executes or writes it (another table's bytes) |
+| `data` | song data (awhbitahl's `facts.song_data`): a run reads it, none writes or executes it |
 | `code` | unchanging code: executed, never written |
 | `variable` | written by play |
 | `smc` | self-modified code: executed and written |
 | `volatile` | I/O or the stack page: a diagnostic, likely a wrong fact |
+| `unread` | in reach, but no run reads, writes or executes it |
 
 `Layout.entries(o)` gives an object's overrun entries as runs `[lo, hi, kind]`; data and code
-are the table's initial bytes, a variable or self-modified byte the lift mirrors
+are the table's initial bytes, as are unread ones, a variable or self-modified byte the lift mirrors
 ([In the lift](#in-the-lift)). `Layout.extent(pc, store)` gives a site's object start, end,
 stride and reach; `Layout.overruns()` every overrunning site (its `past` the addresses the
 runs access past the end, its `reach`); `Layout.counts()` the objects per proof kind
@@ -175,6 +176,14 @@ each table's `start` and `end`, and the `volatile_entries`.
 A store past its object may be made or not, so no load takes the value it stores: a lift is
 given every overrunning store (deity-informant's `wholeprog.lift` `guarded`), and a later load
 of its address, by another site or the same index, reads memory.
+
+## Pointers and address tables
+
+`Layout.pointers()` lists each `(zp),Y` or `(zp,X)` access: the bytes its pointer is read from, the
+pointer values its certified runs take (`Facts.bases`) and the index range added to them.
+`Layout.address_tables()` lists each pointer pair whose two bytes stores take from indexed loads of
+one index definition (split tables of low and high bytes): its `lo` and `hi` tables and the index
+values the runs take at the low table's load. Both are in `json()`.
 
 ## In the lift
 

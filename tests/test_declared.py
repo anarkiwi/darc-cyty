@@ -250,7 +250,7 @@ def partial_tables(lb):
 def test_a_field_past_a_partial_last_record_reaches_the_next_table():
     """A field the partial last record holds reads inside it; a field past its end, and the
     next record's field read from its base, reach the next table's bytes, the records' overrun
-    entries song data."""
+    entries song data where a run reads them, unread between."""
     lay, lb = declared_of(S.PARTIAL, partial_tables)
     v = lb["voice"]
     assert [lay.extent(lb[k], False)[3] for k in ("in", "past", "nxt")] == [v + 8, v + 9, v + 11]
@@ -258,7 +258,11 @@ def test_a_field_past_a_partial_last_record_reaches_the_next_table():
         (lb["past"], [v + 8], v + 9),
         (lb["nxt"], [v + 10], v + 11),
     ]
-    assert lay.json()["objects"][0]["entries"] == [[v + 8, v + 10, "data"]]
+    assert lay.json()["objects"][0]["entries"] == [
+        [v + 8, v + 8, "data"],
+        [v + 9, v + 9, "unread"],
+        [v + 10, v + 10, "data"],
+    ]
 
 
 def test_a_detected_partial_last_record_declares_itself():

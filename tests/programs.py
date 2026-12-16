@@ -430,3 +430,83 @@ tail:   LDA #0
         RTS
 end:
 """
+#: A counter, three copies of one voice's update over three records, a table read past its end
+#: into the operand a store patches, and a byte stored and never read.
+CELLS = """
+play:   INC cnt
+        LDX cnt
+        CPX #4
+        BCC keep
+        LDX #0
+        STX cnt
+keep:
+rd:     LDA tab,X
+        STA $C010
+        LDA cnt
+        AND #1
+        BEQ c0
+        NOP
+c0:     LDA v0+1
+        CLC
+        ADC #1
+        STA v0+1
+        LDA cnt
+        AND #1
+        BEQ c1
+        NOP
+c1:     LDA v1+1
+        CLC
+        ADC #1
+        STA v1+1
+        LDA cnt
+        AND #1
+        BEQ c2
+        NOP
+c2:     LDA v2+1
+        CLC
+        ADC #1
+        STA v2+1
+        LDA cnt
+        AND #1
+        BEQ c3
+        NOP
+c3:
+        LDA cnt
+pat:    STA op+1
+        STA gone
+        JSR op
+        RTS
+tab:    !byte 1,2
+op:     LDA #5
+        STA $C014
+        RTS
+cnt:    !byte 0
+gone:   !byte 0
+v0:     !byte 0,0
+v1:     !byte 0,0
+v2:     !byte 0,0
+end:
+"""
+#: A pointer pair loaded from split tables of low and high bytes, read through (zp),Y.
+POINTERS = """
+play:   LDX cnt
+        LDA lo,X
+        STA $FB
+        LDA hi,X
+        STA $FC
+        LDY #0
+rd:     LDA ($FB),Y
+        STA $C010
+        INX
+        CPX #2
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+lo:     !byte <d0, <d1
+hi:     !byte >d0, >d1
+d0:     !byte 7
+d1:     !byte 8
+end:
+"""
