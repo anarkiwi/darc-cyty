@@ -168,7 +168,7 @@ class Program:  # pylint: disable=too-many-instance-attributes
         stores = [(i, at) for i, s, at in acc if s]
         at = [self.loc(pc, i, a) for i, a in stores]
         forms = []
-        for op in sorted(self.f.fetches.get(pc, ())) or [self.mem[pc]]:
+        for op in sorted((self.f.fetches or {}).get(pc, ())) or [self.mem[pc]]:
             r = semantics.role(op)
             operands = {k: pc + k for k in range(1, r.len) if pc + k in self.stored}
             defs, adr = semantics.instance(op, loads, at, operands)
