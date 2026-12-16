@@ -530,3 +530,17 @@ rec:    LDA recs+1,X
         RTS
 recs:   !byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 """
+
+#: Play stores an immediate operand from a counter, then fetches it; no load reads it.
+PATCHED = """
+play:   LDA cnt
+        CLC
+        ADC #1
+        AND #3
+        STA cnt
+        STA op+1
+op:     LDX #0
+        STX $C000
+        RTS
+cnt:    !byte 0
+"""

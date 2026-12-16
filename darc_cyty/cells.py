@@ -251,12 +251,13 @@ def cells(lay, candidates=None):
                 why[a] = kind
     scalars, structs, why = classify(candidates, [one for _, one in found], why)
     loaded = {a for (_, store), at in P.f.accesses.items() if not store for a in at}
+    loaded |= P.code
     return _decided(Cells(scalars, structs, why), found, _views(lay, acc), acc, loaded)
 
 
 def _decided(got, found, views, acc, loaded):  # pylint: disable=too-many-arguments
     """``got`` less its cells no load reads nor view read sees (``unread``; ``loaded`` the
-    bytes the runs load, a pointer's bytes among them), with the mirrors of every store of a
+    bytes the runs load, a pointer's bytes among them, and fetch as code), with the mirrors of every store of a
     cell a view read sees."""
     seen = set(loaded)
     for _, _, reads in views.values():

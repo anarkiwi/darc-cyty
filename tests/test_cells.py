@@ -68,3 +68,10 @@ def test_an_access_reaching_one_address_per_record_is_a_field():
     ((bases, fields),) = got.structs
     assert bases.tolist() == [lb["recs"] + 1, lb["recs"] + 8, lb["recs"] + 15] and fields == [0]
     assert got.field_of([lb["recs"] + 1, lb["recs"] + 8, lb["recs"] + 15])[:2] == (0, 0)
+
+
+def test_a_patched_operand_fetched_as_code_is_read():
+    """An operand play stores and its instruction fetches is a cell, never unread."""
+    lay, lb = layout_of(S.PATCHED)
+    got = C.cells(lay)
+    assert lb["op"] + 1 in got.at and lb["op"] + 1 not in got.unread
