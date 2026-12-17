@@ -5,7 +5,7 @@ import numpy as np
 from cloudchaymber import masks
 
 import programs as S
-from certified import inputs, layout_of, only
+from certified import layout_of, only
 from darc_cyty import cells as C
 
 
@@ -120,10 +120,25 @@ def test_the_immediates_one_copy_patches_are_one_field_and_synth_s_object():
     assert range(lb["lo"], lb["lo"] + 4) in C.objects(lay)
 
 
-def test_synth_bounds_are_the_layout_s_objects_and_dispatch_tables():
-    """:func:`cells.synth_bounds` takes the run facts and gives synth's keyword arguments."""
-    (facts, images, entries, volatile, _, _), lb = inputs(S.DISPATCH)
-    got = C.synth_bounds(facts, images, entries, volatile)
-    lay, _ = layout_of(S.DISPATCH)
-    assert got == {"objects": C.objects(lay), "dispatch": lay.dispatch()}
+def test_synth_bounds_are_the_layout_s_objects_dispatch_tables_and_tables():
+    """:func:`cells.synth_bounds` takes a layout and gives synth's keyword arguments."""
+    lay, lb = layout_of(S.DISPATCH)
+    got = C.synth_bounds(lay)
+    assert got == {"objects": C.objects(lay), "dispatch": lay.dispatch(), "tables": C.tables(lay)}
     assert only(got["dispatch"])["pc"] == lb["go"]
+
+
+def test_a_load_s_table_is_every_entry_of_its_extent():
+    """The run reads one entry of a table the code indexes four of: a load's table bytes
+    are its extent's four, not the one entry the run reads."""
+    lay, lb = layout_of(S.REACH)
+    assert dict(C.tables(lay))[lb["rd"]] == list(range(lb["tab"], lb["pad"]))
+
+
+def test_each_load_of_parallel_arrays_has_its_own_array():
+    """Loads of parallel arrays, one past their entries, each have their own array's
+    bytes, not the next array's they overrun into."""
+    lay, lb = layout_of(S.PARALLEL)
+    got = dict(C.tables(lay))
+    assert got[lb["lo"]] == list(range(lb["alo"], lb["ahi"]))
+    assert got[lb["hi"]] == list(range(lb["ahi"], lb["pad"]))

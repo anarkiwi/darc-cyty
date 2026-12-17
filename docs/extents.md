@@ -1,6 +1,6 @@
 # Table extents
 
-`darc_cyty.extents` decides, from certified run facts (awhbitahl's `Certified`, or any object of
+`darc_cyty.extents` decides, from certified run facts (awhbitahl's `facts.Facts`, or any object of
 its shape: [certified](https://github.com/anarkiwi/deity-informant/blob/main/docs/certified.md)), the table each indexed access reads or writes and
 where that table ends, with a proof of each end. Its inputs are the facts, the start images,
 the entries, the volatile ranges, a device model's register names and the code's index ranges
@@ -28,12 +28,14 @@ register at an address) types device stores.
 
 ## Dataflow
 
-`Program` takes the bytes play stores and the bytes of its instructions (`stored`, `code`) from
-awhbitahl's `facts.footprint`, decodes each executed instruction in each form its fetches held
-(`flow.semantics.instance`), with its accesses at the locations the facts give, and finds
-reaching definitions over the executed edges as bitsets ([flow](https://github.com/anarkiwi/cloudchaymber/blob/v0.2.0/docs/flow.md#solving)), an exit
-reaching each entry through memory only. A branch on a register's zero takes the edge where it is zero with that register a
-literal zero.
+`Program` is cloudchaymber's `flow.program.Program`
+([flow](https://github.com/anarkiwi/cloudchaymber/blob/main/docs/flow.md#programs)) over the
+bytes play stores and the bytes of its instructions (`stored`, `code`) from awhbitahl's
+`facts.footprint`: each executed instruction decoded in each form its fetches held, with its
+accesses at the locations the facts give, and reaching definitions over the executed edges, an
+exit reaching each entry through memory only, a branch on a register's zero taking the edge
+where it is zero with that register a literal zero. darc-cyty's adds the song data
+(`facts.song_data`) and the device model's register names (`tag`).
 
 Values are typed by the sinks they reach (`Flow`, `classes`): a device register (its name, of
 kind `lo`, `hi` or control by the name's `_LO`/`_HI` half), the low or high byte of an address
@@ -76,7 +78,7 @@ far as the code lets it read, is a diagnostic (`disagreements`), not a choice be
 
 **Value flow.** A site's value flow is the union of the indexes the certified runs take at it
 over every start state of the song set, at every copy of its instruction: sites at one place of
-copies of one routine (`copies`, cloudchaymber's `flow.graph.copies`, the same kind of access)
+copies of one routine (cloudchaymber's `flow.graph.copies`, the same kind of access)
 share it. Nothing re-derives it statically; the code's index range only
 checks it (`contradicted`). These bounds are song data: they set extents and the lift's
 song-specific sizes, never its code, whose clamps come from the code ranges alone.

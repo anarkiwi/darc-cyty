@@ -10,13 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from cloudchaymber import masks, ranges
-from cloudchaymber.flow import memory
+from cloudchaymber import masks
+from cloudchaymber.flow.graph import copies
 from cloudchaymber.flow.memory import INDEXED as INDEXED_MODES
 
-from .extents import Layout, Program, copies
-
-__all__ = ["Cells", "Mirror", "WHY", "cells", "objects", "synth_bounds"]
+__all__ = ["Cells", "Mirror", "WHY", "cells", "objects", "synth_bounds", "tables"]
 
 #: Why a byte stays a byte, by the kind of access (or its absence) that keeps it there.
 WHY = ("", "indexed", "pointer", "unknown", "init", "family", "unaccessed")
@@ -201,7 +199,7 @@ def _operands(P, acc):
         for pc, forms in P.insn.items()
         if forms[0]["mode"] == "imm" and (pc, False) not in acc and not P.device(pc + 1)
     }
-    group = copies(P, {**acc, **imm})
+    group = copies(P.graph, P.mem, {**acc, **imm})
     copied = {a for k, ks in group.items() if k in acc and len(ks) > 1 for a in acc[k]}
     for k, at in imm.items():
         ks = group.get(k, [k])
@@ -221,16 +219,26 @@ def objects(lay):
     return [range(o["start"], o["end"]) for o in lay.objects] + fields
 
 
-def synth_bounds(facts, images, entries, volatile):
-    """``{"objects", "dispatch"}``: awhbitahl ``synth``'s keyword arguments of the layout of
-    run ``facts`` (:func:`~.extents.layout`, over the index ranges of the certified runs'
-    code with its unstored bytes constant): its :func:`objects` and dispatch tables
-    (:meth:`~.extents.Layout.dispatch`)."""
-    P = Program(facts, images, entries, volatile)
-    consts = {a: P.mem[a] for a in P.code if a not in P.stored}
-    code = ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, volatile)))
-    lay = Layout(P, code)
-    return {"objects": objects(lay), "dispatch": lay.dispatch()}
+def tables(lay):
+    """``[(pc, addresses)]``: each indexed load of ``lay`` (a :class:`~.extents.Layout`) with
+    an extent, and the bytes of its extent its index reaches at its stride and the phase its
+    runs read it at."""
+    out = []
+    for pc, store in sorted(lay.site):
+        ext = None if store else lay.extent(pc, store)
+        if ext is None:
+            continue
+        start, end, stride, _, base = ext
+        ix = min(lay.site[(pc, store)]["ix"])
+        out.append((pc, [a for a in range(start, end) if (a - base - ix) % stride == 0]))
+    return out
+
+
+def synth_bounds(lay):
+    """``{"objects", "dispatch", "tables"}``: awhbitahl ``synth``'s keyword arguments of
+    ``lay``, the :class:`~.extents.Layout` of the song set's certified facts: its
+    :func:`objects`, dispatch tables (:meth:`~.extents.Layout.dispatch`) and :func:`tables`."""
+    return {"objects": objects(lay), "dispatch": lay.dispatch(), "tables": tables(lay)}
 
 
 def _views(lay, acc):

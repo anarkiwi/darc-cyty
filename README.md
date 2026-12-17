@@ -13,7 +13,7 @@ The stack it belongs to, its job in it and the rules it follows are described in
   overrun entries by kind, record types, pointers, address tables, dispatch tables and declared
   tables.
 - [docs/cells.md](docs/cells.md): `darc_cyty.cells`, scalar cells, record fields, view bytes,
-  the mirrors of cell stores a view read sees, and awhbitahl synth's objects.
+  the mirrors of cell stores a view read sees, and awhbitahl synth's bounds (`synth_bounds`).
 
 ## Install
 
