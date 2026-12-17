@@ -10,10 +10,11 @@ import collections
 from dataclasses import dataclass, field
 
 import numpy as np
-from awhbitahl.facts import footprint
+from awhbitahl.facts import footprint, song_data
 from cloudchaymber import masks
 from cloudchaymber.flow import memory, semantics
-from cloudchaymber.flow.graph import Graph, UnionFind, branch_target
+from cloudchaymber.flow.graph import Graph, UnionFind, branch_target, inductions
+from cloudchaymber.flow.graph import copies as graph_copies
 from cloudchaymber.flow.lattice import Bits, Tags
 from cloudchaymber.flow.memory import INDEXED
 from cloudchaymber.flow.solve import solve
@@ -40,7 +41,7 @@ COPY = 4
 #: The kinds of an overrun entry, the byte past its table a site's proven index reaches: song
 #: data, unchanging code (executed, never written), a variable (play writes it), a
 #: self-modified code byte (executed and written), a volatile or stack byte (a diagnostic).
-ENTRIES = ("data", "code", "variable", "smc", "volatile")
+ENTRIES = ("data", "code", "variable", "smc", "volatile", "unread")
 
 
 def kind(tag):
@@ -107,6 +108,7 @@ class Program:  # pylint: disable=too-many-instance-attributes
         self.volatile = [tuple(r) for r in volatile]
         self.names = names
         _, stored, code = footprint(facts, self.mem)
+        self.song = song_data(facts, self.mem)
         self.stored = set(np.flatnonzero(stored).tolist())
         self.code = set(np.flatnonzero(code).tolist())
         slots = collections.defaultdict(list)
@@ -166,7 +168,7 @@ class Program:  # pylint: disable=too-many-instance-attributes
         stores = [(i, at) for i, s, at in acc if s]
         at = [self.loc(pc, i, a) for i, a in stores]
         forms = []
-        for op in sorted(self.f.fetches.get(pc, ())) or [self.mem[pc]]:
+        for op in sorted((self.f.fetches or {}).get(pc, ())) or [self.mem[pc]]:
             r = semantics.role(op)
             operands = {k: pc + k for k in range(1, r.len) if pc + k in self.stored}
             defs, adr = semantics.instance(op, loads, at, operands)
@@ -377,72 +379,6 @@ def classes(P, graph):  # pylint: disable=too-many-branches
     graph.types(tagged)
 
 
-def inductions(P):  # pylint: disable=too-many-locals
-    """``{(pc, store): (lo, hi)}``: indexed accesses whose index is a loop induction the code
-    bounds (stepped by constants around a cycle from immediates, its exit tested on it), with
-    the facts' index range."""
-    deps = {}
-    for pc, forms in P.insn.items():
-        v = forms[0]
-        for o, ins in v["defs"].items():
-            if o in REGS:
-                deps[P.ids[(pc, o)]] = (v, [s for x in ins if x in REGS for s in P.reach(pc, x)])
-    step = {
-        d
-        for d, (v, _) in deps.items()
-        if semantics.role(v["op"]).value in ("step", "move", "arith")
-        and v["mode"] in ("impl", "imm", "acc")
-    }
-
-    def ring(d):
-        seen, todo, cyc = {d}, [d], False
-        while todo:
-            for s in deps.get(todo.pop(), (None, []))[1]:
-                cyc |= s == d
-                if s in step and s not in seen:
-                    seen.add(s)
-                    todo.append(s)
-        return seen, cyc
-
-    def imm(d):
-        pc = P.defs[d][0]
-        return pc is not None and not isinstance(pc, tuple) and P.insn[pc][0]["mode"] == "imm"
-
-    rings = {d: ring(d) for d in step}
-    ind = {d for d, (_, cyc) in rings.items() if cyc}
-
-    def started(d):
-        return all(s in step or imm(s) for x in rings[d][0] for s in deps.get(x, (None, []))[1])
-
-    tests = []
-    for pc, forms in P.insn.items():
-        if forms[0]["mode"] != "rel":
-            continue
-        for fl in FLAGS:
-            for s in P.reach(pc, fl):
-                q = P.defs[s][0]
-                if q is None or isinstance(q, tuple):
-                    continue
-                w = P.insn[q][0]
-                if semantics.role(w["op"]).compares and w["mode"] != "imm":
-                    continue
-                own = {P.ids.get((q, r)) for r in REGS}
-                tests.append(
-                    own | {x for r in REGS if r in w["defs"].get(fl, ()) for x in P.reach(q, r)}
-                )
-    bounded = {d for d in ind if started(d) and any(t & rings[d][0] for t in tests)}
-    out = {}
-    for (pc, store, _), pairs in P.f.bases.items():
-        if pc not in P.insn or P.insn[pc][0]["mode"] not in INDEXED:
-            continue
-        ds = P.index_defs(pc)
-        if any(d in bounded for d in ds) and all(d in bounded or imm(d) for d in ds):
-            ix = [x for _, x in pairs]
-            lo, hi = out.get((pc, store), (min(ix), max(ix)))
-            out[(pc, store)] = (min(lo, *ix), max(hi, *ix))
-    return out
-
-
 @dataclass
 class Overrun:  # pylint: disable=too-many-instance-attributes
     """An access past its object's extent ``[start, end)``: its instruction, kind, base, the
@@ -489,17 +425,9 @@ class Table:  # pylint: disable=too-many-instance-attributes
 
 
 def copies(P, keys):
-    """``{key: [key]}``: the sites ``keys`` (``(pc, store)``) whose instructions are copies, at
-    one place of straight runs (:meth:`.flow.graph.Graph.block`) of the same opcodes (of at
-    least :data:`COPY` instructions) and one store kind, each with every copy of it."""
-    sig = collections.defaultdict(list)
-    for k in keys:
-        pc = k[0]
-        block = P.graph.block(pc)
-        if len(block) >= COPY and pc in block:
-            ops = tuple(P.mem[a] for a in block)
-            sig[(ops, block.index(pc), k[1])].append(k)
-    return {k: ks for ks in sig.values() if len(ks) > 1 for k in ks}
+    """``{key: [key]}``: the sites ``keys`` (``(pc, store)``) whose instructions are copies
+    (cloudchaymber's ``flow.graph.copies`` over ``P``'s graph and memory)."""
+    return graph_copies(P.graph, P.mem, keys, COPY)
 
 
 class Layout:  # pylint: disable=too-many-instance-attributes
@@ -1094,12 +1022,14 @@ class Layout:  # pylint: disable=too-many-instance-attributes
     def kind(self, a):
         """The :data:`ENTRIES` kind of byte ``a`` by the run facts: volatile (or the stack
         page), self-modified code (executed and written), a variable (written), unchanging
-        code (executed), else data."""
+        code (executed), song data (awhbitahl's ``song_data``), else unread."""
         P = self.P
         if P.device(a) or P.stack(a):
             return "volatile"
         w, x = a in P.stored, a in P.code
-        return "smc" if w and x else "variable" if w else "code" if x else "data"
+        if w or x:
+            return "smc" if w and x else "variable" if w else "code"
+        return "data" if P.song[a] else "unread"
 
     def entries(self, o):
         """``[[lo, hi, kind]]`` (``hi`` inclusive): object ``o``'s overrun entries, from its
@@ -1156,6 +1086,60 @@ class Layout:  # pylint: disable=too-many-instance-attributes
             max(end, self.reach(k)),
             self.site[k]["base"],
         )
+
+    def pointers(self):
+        """``[{pc, store, pointer, targets, index}]`` of each ``(zp),Y`` or ``(zp,X)`` access:
+        the bytes its pointer is read from, the pointer values its certified runs take and
+        the least and greatest index added to them."""
+        out = []
+        for (pc, store, i), pairs in sorted(self.P.f.bases.items()):
+            forms = self.P.insn.get(pc)
+            if not forms or forms[0]["mode"] not in ("indx", "indy") or not pairs:
+                continue
+            slots = self.P.slots.get(pc, [])
+            held = sorted({a for j, s, at in slots if not s and j < i for a in at})
+            ix = sorted({x for _, x in pairs})
+            out.append(
+                {
+                    "pc": pc,
+                    "store": store,
+                    "pointer": held,
+                    "targets": sorted({b for b, _ in pairs}),
+                    "index": [ix[0], ix[-1]],
+                }
+            )
+        return out
+
+    def address_tables(self):
+        """``[{pointer, lo, hi, entries}]``: each ``(zp),Y`` pointer pair whose bytes stores
+        take from two indexed loads of one index (split tables of low and high bytes), the
+        index values the certified runs take at the low table's load."""
+        P, out = self.P, {}
+        by = collections.defaultdict(list)
+        for (pc, store), at in P.f.accesses.items():
+            if store and len(at) == 1 and pc in P.insn:
+                by[next(iter(at))].append(pc)
+        for p in sorted({r["pointer"][0] for r in self.pointers() if r["pointer"]}):
+            got = [self._table_loads(by.get(p + h, ())) for h in (0, 1)]
+            for lo_k in got[0]:
+                for hi_k in got[1]:
+                    if P.index_defs(lo_k[0]) != P.index_defs(hi_k[0]):
+                        continue
+                    lo, hi = self.site[lo_k]["base"], self.site[hi_k]["base"]
+                    entries = sorted(self.site[lo_k]["ix"])
+                    out[(p, lo, hi)] = {"pointer": p, "lo": lo, "hi": hi, "entries": entries}
+        return list(out.values())
+
+    def _table_loads(self, stores):
+        """The indexed load sites whose values the stores at ``stores`` write."""
+        P, out = self.P, set()
+        for pc in stores:
+            reg = {"STA": "A", "STX": "X", "STY": "Y"}.get(P.insn[pc][0]["mn"])
+            for d in P.sources(pc, reg) if reg else ():
+                q = P.defs[d][0]
+                if isinstance(q, int) and (q, False) in self.site:
+                    out.add((q, False))
+        return sorted(out)
 
     def patched(self, pc):
         """Whether a store of the runs may write an operand byte of the instruction at ``pc``."""
@@ -1272,6 +1256,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes
             "objects": objs,
             "blocks": blocks,
             "types": types,
+            "pointers": self.pointers(),
+            "address_tables": self.address_tables(),
             "disagreements": self.disagree,
             "volatile_entries": self.volatile_entries(),
             "ranges": self.range_json(),

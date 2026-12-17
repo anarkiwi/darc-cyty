@@ -430,3 +430,147 @@ tail:   LDA #0
         RTS
 end:
 """
+#: A counter, three copies of one voice's update over three records, a table read past its end
+#: into the operand a store patches, and a byte stored and never read.
+CELLS = """
+play:   INC cnt
+        LDX cnt
+        CPX #4
+        BCC keep
+        LDX #0
+        STX cnt
+keep:
+rd:     LDA tab,X
+        STA $C010
+        LDA cnt
+        AND #1
+        BEQ c0
+        NOP
+c0:     LDA v0+1
+        CLC
+        ADC #1
+        STA v0+1
+        LDA cnt
+        AND #1
+        BEQ c1
+        NOP
+c1:     LDA v1+1
+        CLC
+        ADC #1
+        STA v1+1
+        LDA cnt
+        AND #1
+        BEQ c2
+        NOP
+c2:     LDA v2+1
+        CLC
+        ADC #1
+        STA v2+1
+        LDA cnt
+        AND #1
+        BEQ c3
+        NOP
+c3:
+        LDA cnt
+pat:    STA op+1
+        STA gone
+        JSR op
+        RTS
+tab:    !byte 1,2
+op:     LDA #5
+        STA $C014
+        RTS
+cnt:    !byte 0
+gone:   !byte 0
+v0:     !byte 0,0
+v1:     !byte 0,0
+v2:     !byte 0,0
+end:
+"""
+#: A pointer pair loaded from split tables of low and high bytes, read through (zp),Y.
+POINTERS = """
+play:   LDX cnt
+        LDA lo,X
+        STA $FB
+        LDA hi,X
+        STA $FC
+        LDY #0
+rd:     LDA ($FB),Y
+        STA $C010
+        INX
+        CPX #2
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+lo:     !byte <d0, <d1
+hi:     !byte >d0, >d1
+d0:     !byte 7
+d1:     !byte 8
+end:
+"""
+
+#: Play steps a field of three records seven bytes apart through one routine called with each
+#: record's offset in ``X``: one access reaching one address per record.
+RECORDS = """
+play:   LDX #0
+        JSR rec
+        LDX #7
+        JSR rec
+        LDX #14
+        JSR rec
+        RTS
+rec:    LDA recs+1,X
+        CLC
+        ADC #1
+        AND #3
+        STA recs+1,X
+        STA $C000
+        RTS
+recs:   !byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+"""
+
+#: Play stores an immediate operand from a counter, then fetches it; no load reads it.
+PATCHED = """
+play:   LDA cnt
+        CLC
+        ADC #1
+        AND #3
+        STA cnt
+        STA op+1
+op:     LDX #0
+        STX $C000
+        RTS
+cnt:    !byte 0
+"""
+
+VOICES = """
+play:   LDX #0
+v0:     LDA #$FF
+        BMI s0
+        DEC v0+1
+        BPL n0
+s0:     LDA tab+0
+        STA $C000
+n0:     LDA #$0F
+        STA v0+1
+v1:     LDA #$FF
+        BMI s1
+        DEC v1+1
+        BPL n1
+s1:     LDA tab+1
+        STA $C001
+n1:     LDA #$0F
+        STA v1+1
+v2:     LDA #$FF
+        BMI s2
+        DEC v2+1
+        BPL n2
+s2:     LDA tab+2
+        STA $C002
+n2:     LDA #$0F
+        STA v2+1
+        RTS
+tab:    !byte 1,2,3
+"""
