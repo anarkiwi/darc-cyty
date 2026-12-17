@@ -13,7 +13,10 @@ Each data access of an executed instruction, outside the volatile ranges and the
 the addresses the facts give it (`Facts.accesses`; an indirect load its data slot's only). Sites at
 one place of copies of one routine are a family: cloudchaymber's `flow.graph.copies`, which pairs
 copies by the shape of the code around them, as unrolled per-voice code is (three or more copies,
-or two of one straight block of the same opcodes, `COPY` or more).
+or two of one straight block of the same opcodes, `COPY` or more). An immediate whose operand
+some copy's store patches is a load of its operand byte in every copy, where no family of
+accesses reaches those bytes already: only one voice may ever patch its copy, yet the operands
+are one field, each copy's own.
 
 | Access | Its bytes |
 | --- | --- |
@@ -44,3 +47,13 @@ needs no guard. A view read reaching past the address space is `unmirrorable`.
 
 `Cells.json()` lists the scalars, structs, unread cells, mirrors and unmirrorable reads;
 `Cells.counts(candidates)` counts them, and the bytes left bytes by `WHY`.
+
+## Synth's objects
+
+`objects(lay)` gives awhbitahl's `synth` the memory objects a synthetic run may store into where
+play stores into one: each object's `[start, end)` and each family of copies' bytes, one per copy,
+over every byte (not only the stored ones).
+
+`synth_bounds(facts, images, entries, volatile)` builds the layout of run facts over the index
+ranges of their code (its unstored bytes constant) and gives synth's keyword arguments:
+`{"objects": objects(lay), "dispatch": lay.dispatch()}` (docs/extents.md, *Dispatch tables*).

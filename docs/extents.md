@@ -185,6 +185,17 @@ pointer values its certified runs take (`Facts.bases`) and the index range added
 one index definition (split tables of low and high bytes): its `lo` and `hi` tables and the index
 values the runs take at the low table's load. Both are in `json()`.
 
+## Dispatch tables
+
+`Layout.dispatch()` lists each executed `JMP abs`, `JSR abs` or branch whose patched operand
+bytes stores take from indexed absolute loads of one index definition, one load per byte:
+`{pc, operands, loads, entries, targets}`. `loads` gives per operand byte its load's
+`(pc, base, start, end)`, the extent of the object it reads. `entries` are the index values
+every load's extent holds, in each load's stride and at the phase its runs read it at; `targets`
+the transfer's targets those entries give in each start state (a branch's from its offset). The
+runs may take only some of them. awhbitahl's `synth` reaches the others (docs/cells.md,
+*Synth's objects*).
+
 ## In the lift
 
 deity-informant prints each object as a named table or array from its start, its length the

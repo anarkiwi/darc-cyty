@@ -547,6 +547,8 @@ cnt:    !byte 0
 
 VOICES = """
 play:   LDX #0
+        LDY $2030
+        BNE v0
 v0:     LDA #$FF
         BMI s0
         DEC v0+1
@@ -555,6 +557,8 @@ s0:     LDA tab+0
         STA $C000
 n0:     LDA #$0F
         STA v0+1
+        LDY $2031
+        BNE v1
 v1:     LDA #$FF
         BMI s1
         DEC v1+1
@@ -563,6 +567,8 @@ s1:     LDA tab+1
         STA $C001
 n1:     LDA #$0F
         STA v1+1
+        LDY $2032
+        BNE v2
 v2:     LDA #$FF
         BMI s2
         DEC v2+1
@@ -573,4 +579,73 @@ n2:     LDA #$0F
         STA v2+1
         RTS
 tab:    !byte 1,2,3
+"""
+
+#: Play dispatches through a ``JMP`` whose operand split tables of four handlers patch, at a
+#: song command the code masks to two bits; the song holds commands 0, 1 and 3, never 2.
+DISPATCH = """
+play:   LDY pos
+        LDA song,Y
+        AND #3
+        TAX
+ld:     LDA lo,X
+        STA go+1
+lh:     LDA hi,X
+        STA go+2
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY pos
+go:     JMP hd0
+hd0:     RTS
+hd1:     RTS
+hd2:     INC $C020
+        RTS
+hd3:     RTS
+pos:    !byte 0
+song:   !byte 0, 1, 3
+lo:     !byte <hd0, <hd1, <hd2, <hd3
+hi:     !byte >hd0, >hd1, >hd2, >hd3
+end:
+"""
+
+#: Per-voice copies each testing its own immediate: the third alone counts its operand down,
+#: so play stores only its copy's.
+VOICE2 = """
+play:   LDX #0
+        LDY $2030
+        BNE v0
+v0:     LDA #$80
+        BMI s0
+        DEC v0+1
+s0:     STA $2000
+        LDA $2020
+        CLC
+        ADC #1
+        STA $2020
+        STA $2010
+        LDY $2031
+        BNE v1
+v1:     LDA #$80
+        BMI s1
+        DEC v1+1
+s1:     STA $2001
+        LDA $2021
+        CLC
+        ADC #1
+        STA $2021
+        STA $2011
+        LDY $2032
+        BNE v2
+v2:     LDA #$00
+        BMI s2
+        DEC v2+1
+s2:     STA $2002
+        LDA $2022
+        CLC
+        ADC #1
+        STA $2022
+        STA $2012
+        RTS
 """

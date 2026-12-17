@@ -106,6 +106,7 @@ class Program:  # pylint: disable=too-many-instance-attributes
         self.memories = [bytes(m) for m in images]
         self.entries = sorted(set(entries) & set(facts.executed))
         self.volatile = [tuple(r) for r in volatile]
+        self._device = masks.mask(self.volatile)
         self.names = names
         _, stored, code = footprint(facts, self.mem)
         self.song = song_data(facts, self.mem)
@@ -126,6 +127,8 @@ class Program:  # pylint: disable=too-many-instance-attributes
 
     def device(self, a):
         """Whether address ``a`` is volatile."""
+        if 0 <= a < 0x10000:
+            return bool(self._device[a])
         return masks.within(a, self.volatile)
 
     @staticmethod
@@ -1129,6 +1132,72 @@ class Layout:  # pylint: disable=too-many-instance-attributes
                     entries = sorted(self.site[lo_k]["ix"])
                     out[(p, lo, hi)] = {"pointer": p, "lo": lo, "hi": hi, "entries": entries}
         return list(out.values())
+
+    def dispatch(self):
+        """``[{pc, operands, loads, entries, targets}]``: each executed ``JMP``, ``JSR`` or
+        branch whose patched operand bytes (``operands``) stores take from indexed loads of one
+        index definition (``loads`` per operand byte ``(pc, base, start, end)``, its object's
+        extent), with the index values all of them hold within their extents (``entries``) and
+        the targets those entries give in each start state, ascending."""
+        P, out = self.P, []
+        by = collections.defaultdict(list)
+        for (pc, store), at in P.f.accesses.items():
+            if store and len(at) == 1 and pc in P.insn:
+                by[next(iter(at))].append(pc)
+        for pc in sorted(P.insn):
+            v = P.insn[pc][0]
+            rel = v["mode"] == "rel"
+            if not rel and (v["mn"], v["mode"]) not in (("JMP", "abs"), ("JSR", "abs")):
+                continue
+            ops = [pc + k for k in range(1, 2 if rel else 3) if pc + k in P.stored]
+            if not ops:
+                continue
+            got = self._dispatch_loads(ops, by)
+            if got is None:
+                continue
+            loads, entries = got
+            targets = set()
+            for mem in P.memories:
+                for i in entries:
+                    opd = [mem[pc + k] for k in range(1, 2 if rel else 3)]
+                    for a, (_, base, _, _) in zip(ops, loads):
+                        opd[a - pc - 1] = mem[(base + i) & 0xFFFF]
+                    targets.add(branch_target(pc, opd[0]) if rel else opd[0] | opd[1] << 8)
+            out.append(
+                {
+                    "pc": pc,
+                    "operands": ops,
+                    "loads": loads,
+                    "entries": entries,
+                    "targets": sorted(targets),
+                }
+            )
+        return out
+
+    def _dispatch_loads(self, ops, by):
+        """``(loads, entries)`` of the patched operand bytes ``ops`` (:meth:`dispatch`), every
+        byte stored from one indexed load of an object, all of one index definition, the
+        entries those of each load's stride and phase; else None."""
+        P, loads, entries = self.P, [], None
+        for a in ops:
+            ks = self._table_loads(by.get(a, ()))
+            if len(ks) != 1 or P.insn[ks[0][0]][0]["mode"] not in ("absx", "absy"):
+                return None
+            ext = self.extent(*ks[0])
+            if ext is None:
+                return None
+            loads.append((ks[0][0], ext[4], ext[0], ext[1]))
+            ix = min(self.site[ks[0]]["ix"])
+            mine = {
+                i
+                for i in ((a - ext[4]) & 0xFFFF for a in range(ext[0], ext[1]))
+                if (i - ix) % ext[2] == 0
+            }
+            entries = mine if entries is None else entries & mine
+        if len({P.index_defs(q) for q, _, _, _ in loads}) != 1:
+            return None
+        entries = sorted(i for i in entries if i < 0x100)
+        return (loads, entries) if entries else None
 
     def _table_loads(self, stores):
         """The indexed load sites whose values the stores at ``stores`` write."""

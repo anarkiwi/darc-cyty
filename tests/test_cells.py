@@ -5,7 +5,7 @@ import numpy as np
 from cloudchaymber import masks
 
 import programs as S
-from certified import layout_of, only
+from certified import inputs, layout_of, only
 from darc_cyty import cells as C
 
 
@@ -84,3 +84,46 @@ def test_a_patched_operand_of_each_voice_copy_is_one_field():
     got = C.cells(lay)
     ops = [lb[f"v{k}"] + 1 for k in range(3)]
     assert got.field_of(ops) is not None and not set(ops) & set(got.scalars)
+
+
+def test_dispatch_tables_give_each_patched_jump_s_targets_within_their_extents():
+    """The ``JMP`` whose operand the split tables patch dispatches over every entry of their
+    extents: the handler the runs never take among its targets."""
+    lay, lb = layout_of(S.DISPATCH)
+    d = only(lay.dispatch())
+    assert d["pc"] == lb["go"] and d["operands"] == [lb["go"] + 1, lb["go"] + 2]
+    assert [(q, b) for q, b, _, _ in d["loads"]] == [
+        (lb["ld"], lb["lo"]),
+        (lb["lh"], lb["hi"]),
+    ]
+    assert [(s, e) for _, _, s, e in d["loads"]] == [
+        (lb["lo"], lb["lo"] + 4),
+        (lb["hi"], lb["hi"] + 4),
+    ]
+    assert d["entries"] == [0, 1, 2, 3]
+    assert d["targets"] == [lb["hd0"], lb["hd1"], lb["hd2"], lb["hd3"]]
+    assert not only(layout_of(S.POINTERS)[0].address_tables())["entries"] == []
+    assert not layout_of(S.POINTERS)[0].dispatch()
+
+
+def test_the_immediates_one_copy_patches_are_one_field_and_synth_s_object():
+    """The copies' immediate operands one copy's store patches are one field over the copies
+    though the others are never stored, and one of synth's objects, as each table's extent
+    is."""
+    lay, lb = layout_of(S.VOICE2)
+    ops = [lb[f"v{k}"] + 1 for k in range(3)]
+    assert lb["v0"] + 1 not in lay.P.stored and lb["v2"] + 1 in lay.P.stored
+    assert ops in [sorted(o) for o in C.objects(lay)]
+    assert C.cells(lay, masks.mask(at=ops)).field_of(ops) is not None
+    assert C.cells(lay).field_of(ops) is None
+    lay, lb = layout_of(S.DISPATCH)
+    assert range(lb["lo"], lb["lo"] + 4) in C.objects(lay)
+
+
+def test_synth_bounds_are_the_layout_s_objects_and_dispatch_tables():
+    """:func:`cells.synth_bounds` takes the run facts and gives synth's keyword arguments."""
+    (facts, images, entries, volatile, _, _), lb = inputs(S.DISPATCH)
+    got = C.synth_bounds(facts, images, entries, volatile)
+    lay, _ = layout_of(S.DISPATCH)
+    assert got == {"objects": C.objects(lay), "dispatch": lay.dispatch()}
+    assert only(got["dispatch"])["pc"] == lb["go"]

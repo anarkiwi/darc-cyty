@@ -10,9 +10,10 @@ The stack it belongs to, its job in it and the rules it follows are described in
 ## Documentation
 
 - [docs/extents.md](docs/extents.md): `darc_cyty.extents`, table extents and their proofs,
-  overrun entries by kind, record types, pointers, address tables and declared tables.
-- [docs/cells.md](docs/cells.md): `darc_cyty.cells`, scalar cells, record fields, view bytes
-  and the mirrors of cell stores a view read sees.
+  overrun entries by kind, record types, pointers, address tables, dispatch tables and declared
+  tables.
+- [docs/cells.md](docs/cells.md): `darc_cyty.cells`, scalar cells, record fields, view bytes,
+  the mirrors of cell stores a view read sees, and awhbitahl synth's objects.
 
 ## Install
 
