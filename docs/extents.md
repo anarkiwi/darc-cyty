@@ -75,9 +75,9 @@ An object's end is its tables' latest. A site whose code range ends past its tab
 far as the code lets it read, is a diagnostic (`disagreements`), not a choice between them.
 
 **Value flow.** A site's value flow is the union of the indexes the certified runs take at it
-over every start state of the song set, at every copy of its instruction: sites at the same
-position of copies of one straight-line block (`copies`: the same opcodes, `COPY` or more, the
-same kind of access) share it. Nothing re-derives it statically; the code's index range only
+over every start state of the song set, at every copy of its instruction: sites at one place of
+copies of one routine (`copies`, cloudchaymber's `flow.graph.copies`, the same kind of access)
+share it. Nothing re-derives it statically; the code's index range only
 checks it (`contradicted`). These bounds are song data: they set extents and the lift's
 song-specific sizes, never its code, whose clamps come from the code ranges alone.
 

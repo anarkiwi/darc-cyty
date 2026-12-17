@@ -19,7 +19,7 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Topic :: Software Development :: Disassemblers",
 ]
-dependencies = ["cloudchaymber>=0.13.0", "awhbitahl>=0.7.0", "numpy>=1.23", "tqdm>=4.60"]
+dependencies = ["cloudchaymber>=0.13.1", "awhbitahl>=0.7.1", "numpy>=1.23", "tqdm>=4.60"]
 
 [project.optional-dependencies]
 dev = ["jennings>=0.38.1", "pytest", "pytest-xdist", "pytest-cov", "pytest-timeout", "build", "black", "pylint", "pysayme>=0.9.0"]

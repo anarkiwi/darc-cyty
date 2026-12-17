@@ -75,3 +75,12 @@ def test_a_patched_operand_fetched_as_code_is_read():
     lay, lb = layout_of(S.PATCHED)
     got = C.cells(lay)
     assert lb["op"] + 1 in got.at and lb["op"] + 1 not in got.unread
+
+
+def test_a_patched_operand_of_each_voice_copy_is_one_field():
+    """Per-voice copies of a routine, each counting its own patched operand down in a run of
+    two instructions: the operands are one field over three records."""
+    lay, lb = layout_of(S.VOICES)
+    got = C.cells(lay)
+    ops = [lb[f"v{k}"] + 1 for k in range(3)]
+    assert got.field_of(ops) is not None and not set(ops) & set(got.scalars)

@@ -1,7 +1,7 @@
 """Memory cells of the certified runs: scalars, record fields, view bytes and their mirrors.
 
 A byte every access of which reaches it at one address is a scalar; bytes copies of one
-straight block reach one per copy, alike over the copies, are the fields of records; any byte
+routine reach one per copy, alike over the copies, are the fields of records; any byte
 an indexed or pointer access reaches is a view byte (docs/cells.md).
 """
 

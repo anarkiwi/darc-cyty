@@ -544,3 +544,33 @@ op:     LDX #0
         RTS
 cnt:    !byte 0
 """
+
+VOICES = """
+play:   LDX #0
+v0:     LDA #$FF
+        BMI s0
+        DEC v0+1
+        BPL n0
+s0:     LDA tab+0
+        STA $C000
+n0:     LDA #$0F
+        STA v0+1
+v1:     LDA #$FF
+        BMI s1
+        DEC v1+1
+        BPL n1
+s1:     LDA tab+1
+        STA $C001
+n1:     LDA #$0F
+        STA v1+1
+v2:     LDA #$FF
+        BMI s2
+        DEC v2+1
+        BPL n2
+s2:     LDA tab+2
+        STA $C002
+n2:     LDA #$0F
+        STA v2+1
+        RTS
+tab:    !byte 1,2,3
+"""

@@ -11,8 +11,9 @@ and emits no C: deity-informant names, places and prints what it decides
 
 Each data access of an executed instruction, outside the volatile ranges and the stack page, takes
 the addresses the facts give it (`Facts.accesses`; an indirect load its data slot's only). Sites at
-one place of copies of a straight block (cloudchaymber's `flow.graph.copies`: the same opcodes, `COPY` or more) are a
-family.
+one place of copies of one routine are a family: cloudchaymber's `flow.graph.copies`, which pairs
+copies by the shape of the code around them, as unrolled per-voice code is (three or more copies,
+or two of one straight block of the same opcodes, `COPY` or more).
 
 | Access | Its bytes |
 | --- | --- |
