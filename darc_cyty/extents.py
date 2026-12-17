@@ -9,24 +9,19 @@ from __future__ import annotations
 import collections
 from dataclasses import dataclass, field
 
-import numpy as np
 from awhbitahl.facts import footprint, song_data
-from cloudchaymber import masks
-from cloudchaymber.flow import memory, semantics
+from cloudchaymber.flow import memory, program, semantics
 from cloudchaymber.flow.graph import Graph, UnionFind, branch_target, inductions
-from cloudchaymber.flow.graph import copies as graph_copies
+from cloudchaymber.flow.graph import copies
 from cloudchaymber.flow.lattice import Bits, Tags
 from cloudchaymber.flow.memory import INDEXED
 from cloudchaymber.flow.solve import solve
 
 __all__ = ["Layout", "Overrun", "Program", "layout", "KINDS", "PROOFS", "ENTRIES"]
 
-REGS = ("A", "X", "Y")
-FLAGS = ("N", "Z", "C")
 #: Locations that hold no data value.
 NONVALUE = frozenset({"N", "Z", "C", "V", "D", "I", "B", "SP", "PC"})
 DERIVED = semantics.DERIVED
-ZFLAG = next(o for o, n in semantics.REGISTERS.items() if n == "Z")
 #: The kinds of the sink tags that are no device register: address bytes, index, code.
 KINDS = {"alo": "lo", "ahi": "hi", "index": "index", "opcode": "opcode", "branch": "branch"}
 #: The proof kinds of an extent's end, in report order: the next table's start or a pointer's
@@ -36,8 +31,6 @@ PROOFS = ("anchor", "parallel", "range", "flow", "executed", "written", "volatil
 #: The proof kinds of an extent's start: the lowest base, the code's least index above it, past
 #: executed bytes, past the bytes a lower table claims.
 BEGINS = ("base", "range", "executed", "claimed")
-#: The fewest instructions of a basic block whose copies share their sites' value flow.
-COPY = 4
 #: The kinds of an overrun entry, the byte past its table a site's proven index reaches: song
 #: data, unchanging code (executed, never written), a variable (play writes it), a
 #: self-modified code byte (executed and written), a volatile or stack byte (a diagnostic).
@@ -96,42 +89,18 @@ class Flow:
         self.tags = {n: set(ts) for n, ts in tags.items()}
 
 
-class Program:  # pylint: disable=too-many-instance-attributes
-    """The certified runs as a dataflow problem: each executed instruction's forms and their
-    dependences (:func:`.flow.semantics.instance`), its graph (``graph``), and reaching
-    definitions over the executed edges, an exit reaching each entry through memory."""
+class Program(program.Program):
+    """The certified runs of ``facts`` as cloudchaymber's ``flow.program.Program`` (their
+    forms, graph and reaching definitions), its stored and code bytes awhbitahl's footprint,
+    with the song data and ``names`` naming device registers."""
 
     def __init__(self, facts, images, entries, volatile=(), names=None):
-        self.f, self.mem = facts, bytes(images[0])
-        self.memories = [bytes(m) for m in images]
-        self.entries = sorted(set(entries) & set(facts.executed))
-        self.volatile = [tuple(r) for r in volatile]
+        # pylint: disable=too-many-arguments,too-many-positional-arguments
+        mem = bytes(images[0])
+        _, stored, code = footprint(facts, mem)
+        super().__init__(facts, images, entries, volatile, stored, code)
         self.names = names
-        _, stored, code = footprint(facts, self.mem)
-        self.song = song_data(facts, self.mem)
-        self.stored = set(np.flatnonzero(stored).tolist())
-        self.code = set(np.flatnonzero(code).tolist())
-        slots = collections.defaultdict(list)
-        for (pc, store, i), at in facts.slots.items():
-            slots[pc].append((i, store, frozenset(at)))
-        self.slots = {pc: sorted(v) for pc, v in slots.items()}
-        self.insn = {pc: self._decode(pc) for pc in sorted(facts.executed)}
-        self.fixed = {a for a in self.code if a in facts.executed or a not in self.stored}
-        self.succ = collections.defaultdict(set)
-        for a, b in facts.edges:
-            self.succ[a].add(b)
-        self.graph = Graph.of_facts(self)
-        self.exits = self.graph.exits
-        self._reaching()
-
-    def device(self, a):
-        """Whether address ``a`` is volatile."""
-        return masks.within(a, self.volatile)
-
-    @staticmethod
-    def stack(a):
-        """Whether address ``a`` is on the stack page."""
-        return 0x100 <= a < 0x200
+        self.song = song_data(facts, mem)
 
     def tag(self, addrs):
         """The device register named at every one of ``addrs``, None where they name not one."""
@@ -139,194 +108,6 @@ class Program:  # pylint: disable=too-many-instance-attributes
             return None
         got = {getattr(self.names(a), "name", None) for a in addrs}
         return got.pop() if len(got) == 1 and None not in got else None
-
-    def accesses(self, pc):
-        """``[(i, store, addresses)]`` of the data accesses of ``pc`` in order."""
-        if pc in self.slots:
-            return self.slots[pc]
-        out = []
-        for store in (False, True):
-            at = self.f.accesses.get((pc, store))
-            if at:
-                out.append((len(out), store, frozenset(at)))
-        return out
-
-    def loc(self, pc, i, at):
-        """The location of access ``i`` of ``pc`` reaching ``at``."""
-        if all(self.device(a) for a in at):
-            return ("dev", pc, i)
-        if all(self.stack(a) for a in at):
-            return "STK"
-        if len(at) == 1:
-            return next(iter(at))
-        return ("s", pc, i)
-
-    def _decode(self, pc):
-        """The forms of the instruction at ``pc``, one per opcode its fetches held."""
-        acc = self.accesses(pc)
-        loads = [self.loc(pc, i, at) for i, s, at in acc if not s]
-        stores = [(i, at) for i, s, at in acc if s]
-        at = [self.loc(pc, i, a) for i, a in stores]
-        forms = []
-        for op in sorted((self.f.fetches or {}).get(pc, ())) or [self.mem[pc]]:
-            r = semantics.role(op)
-            operands = {k: pc + k for k in range(1, r.len) if pc + k in self.stored}
-            defs, adr = semantics.instance(op, loads, at, operands)
-            forms.append(
-                {
-                    "op": op,
-                    "mn": r.mn,
-                    "mode": r.mode,
-                    "len": r.len,
-                    "defs": defs,
-                    "addrs": [(ins, ptr) for _, _, ins, ptr in adr],
-                    "operands": operands,
-                    "stores": stores,
-                }
-            )
-        return forms
-
-    def _reaching(self):  # pylint: disable=too-many-locals,too-many-branches
-        """Reaching definitions as bitsets: ``ids`` ``{(pc, loc): id}``, ``defs`` ``[(pc, loc)]``
-        (``pc`` None at an entry), ``IN`` per instruction: a plain solve, then one whose zero
-        edges (:meth:`_zeroed`) are those the plain solve's definitions confirm."""
-        self.ids, self.defs = {}, []
-        self.bylock = collections.defaultdict(int)
-
-        def tracked(loc):
-            return loc in REGS or loc in FLAGS or loc == "STK" or isinstance(loc, int)
-
-        def did(pc, loc):
-            if (pc, loc) not in self.ids:
-                self.ids[(pc, loc)] = len(self.defs)
-                self.defs.append((pc, loc))
-                self.bylock[loc] |= 1 << self.ids[(pc, loc)]
-            return self.ids[(pc, loc)]
-
-        gen, kill, locs = {}, {}, set()
-        for pc, forms in self.insn.items():
-            gen[pc] = 0
-            for v in forms:
-                for loc, ins in v["defs"].items():
-                    locs.update(x for x in ins if tracked(x))
-                    if tracked(loc):
-                        gen[pc] |= 1 << did(pc, loc)
-                for ins, _ in v["addrs"]:
-                    locs.update(x for x in ins if tracked(x))
-                locs.update(v["operands"].values())
-            locs.update((pc, pc + 1))
-        entry = 0
-        for loc in sorted(locs, key=str):
-            entry |= 1 << did(None, loc)
-        zero = self._zero_edges(did)
-        memmask = 0
-        for loc, b in self.bylock.items():
-            if isinstance(loc, int) or loc == "STK":
-                memmask |= b
-        for pc, forms in self.insn.items():
-            kill[pc] = 0
-            for loc in forms[0]["defs"]:
-                if tracked(loc) and all(loc in v["defs"] for v in forms):
-                    kill[pc] |= self.bylock[loc]
-        heads = set(self.entries)
-        succ = {
-            pc: [
-                q for q in self.succ[pc] | (heads if pc in self.exits else set()) if q in self.insn
-            ]
-            for pc in self.insn
-        }
-
-        graph = Graph(self.insn, succ, self.entries)
-
-        def flow(zeros):
-            def edge(pc, _, q, add, _pre):
-                if pc in self.exits and q in heads:
-                    add &= memmask
-                for r, lit in zeros.get((pc, q), ()):
-                    add = (add & ~self.bylock[r]) | lit
-                return add
-
-            return solve(
-                graph,
-                Bits,
-                lambda q, i: [(None, gen[q] | (i & ~kill[q]))],
-                {h: entry for h in heads},
-                refine=edge,
-            ).IN
-
-        IN = flow({})
-        zeros = self._zeroed(zero, IN)
-        if zeros:
-            IN = flow(zeros)
-        self.IN = IN
-
-    def _zeroed(self, zero, IN):
-        """``{(branch, target): [(reg, literal)]}``: the edges of :meth:`_zero_edges` where the
-        definitions ``IN`` gives the branch say the register is zero, every one of its reaching
-        definitions setting Z from it and Z's reaching definitions the same instructions'."""
-        out = {}
-        for (pc, q), regs in zero.items():
-            pre = IN.get(pc, 0)
-            zd = pre & self.bylock["Z"]
-            at = {self.defs[d][0] for d in bits(zd)}
-            for r, (zd_r, lit) in regs:
-                rd = pre & self.bylock[r]
-                if rd and rd & ~zd_r == 0 and {self.defs[d][0] for d in bits(rd)} == at:
-                    out.setdefault((pc, q), []).append((r, lit))
-        return out
-
-    def _zero_edges(self, did):
-        """``{(branch, target): [(reg, (defs, literal))]}``: the edges a branch takes where a
-        register is zero, its Z set by every instruction defining it in its own flow."""
-        out = collections.defaultdict(list)
-        zdefs = {}
-        for r in REGS:
-            zdefs[r] = 0
-            for w, fs in self.insn.items():
-                if (
-                    len(fs) == 1
-                    and r in fs[0]["defs"]
-                    and fs[0]["defs"].get("Z") == fs[0]["defs"][r]
-                ):
-                    zdefs[r] |= 1 << self.ids[(w, r)]
-        for pc, forms in self.insn.items():
-            ctrl = semantics.role(forms[0]["op"]).ctrl
-            if ctrl[:2] != ("br", ZFLAG) or len(forms) > 1:
-                continue
-            taken = branch_target(pc, self.mem[(pc + 1) & 0xFFFF])
-            q = taken if ctrl[2] else pc + 2
-            for r in REGS:
-                out[(pc, q)].append((r, (zdefs[r], 1 << did(("zero", pc), r))))
-        return out
-
-    def reach(self, pc, loc):
-        """The ids of the definitions of location ``loc`` reaching ``pc``."""
-        return bits(self.IN[pc] & self.bylock.get(loc, 0))
-
-    def index_defs(self, pc):
-        """The definitions of the index register of the indexed instruction at ``pc``."""
-        mode = self.insn[pc][0]["mode"]
-        return frozenset(self.reach(pc, "X" if mode in ("absx", "zpx") else "Y"))
-
-    def sources(self, pc, loc):
-        """The nodes whose value location ``loc`` holds at ``pc``, but literals (an unpatched
-        immediate load's or an entry register's value, a fresh type at each use)."""
-        if isinstance(loc, tuple):
-            return [] if loc[0] == "dev" else [loc]
-        if loc in REGS or loc == "STK" or isinstance(loc, int):
-            return [d for d in self.reach(pc, loc) if not self.literal(d)]
-        return []
-
-    def literal(self, d):
-        """Whether definition ``d`` is a literal."""
-        q, loc = self.defs[d]
-        if q is None or isinstance(q, tuple):
-            return loc in REGS
-        return loc in REGS and self.immediate(q)
-
-    def immediate(self, q):
-        """Whether the instruction at ``q`` takes an immediate no store writes."""
-        return self.insn[q][0]["mode"] == "imm" and q + 1 not in self.stored
 
 
 def classes(P, graph):  # pylint: disable=too-many-branches
@@ -424,12 +205,6 @@ class Table:  # pylint: disable=too-many-instance-attributes
     fstored: dict = field(default_factory=dict)
 
 
-def copies(P, keys):
-    """``{key: [key]}``: the sites ``keys`` (``(pc, store)``) whose instructions are copies
-    (cloudchaymber's ``flow.graph.copies`` over ``P``'s graph and memory)."""
-    return graph_copies(P.graph, P.mem, keys, COPY)
-
-
 class Layout:  # pylint: disable=too-many-instance-attributes
     """The tables, objects, block operations and overruns of the certified runs ``P``."""
 
@@ -447,7 +222,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes
         classes(P, self.flow)
         self.tags, self.tagwhy = self.flow.tags, self.flow.tagwhy
         self.loops = inductions(P)
-        self.copies = copies(P, self.site)
+        self.copies = copies(P.graph, P.mem, self.site)
         self.joined, self.disagree = {}, []
         self._tables()
         self._claims()
@@ -605,8 +380,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes
     def values(self, k, flow=False):
         """The index values site ``k`` may take, ascending, with the runs': the code's range
         (:meth:`code_ranges`; every byte where the code gives none), or with ``flow`` those
-        the certified runs take at every copy of its instruction (:func:`copies`), which the
-        code's range only checks (:attr:`contradicted`)."""
+        the certified runs take at every copy of its instruction (``flow.graph.copies``),
+        which the code's range only checks (:attr:`contradicted`)."""
         got = set(self.site[k]["ix"])
         if flow:
             for q in self.copies.get(k, [k]):
@@ -1130,6 +905,72 @@ class Layout:  # pylint: disable=too-many-instance-attributes
                     out[(p, lo, hi)] = {"pointer": p, "lo": lo, "hi": hi, "entries": entries}
         return list(out.values())
 
+    def dispatch(self):
+        """``[{pc, operands, loads, entries, targets}]``: each executed ``JMP``, ``JSR`` or
+        branch whose patched operand bytes (``operands``) stores take from indexed loads of one
+        index definition (``loads`` per operand byte ``(pc, base, start, end)``, its object's
+        extent), with the index values all of them hold within their extents (``entries``) and
+        the targets those entries give in each start state, ascending."""
+        P, out = self.P, []
+        by = collections.defaultdict(list)
+        for (pc, store), at in P.f.accesses.items():
+            if store and len(at) == 1 and pc in P.insn:
+                by[next(iter(at))].append(pc)
+        for pc in sorted(P.insn):
+            v = P.insn[pc][0]
+            rel = v["mode"] == "rel"
+            if not rel and (v["mn"], v["mode"]) not in (("JMP", "abs"), ("JSR", "abs")):
+                continue
+            ops = [pc + k for k in range(1, 2 if rel else 3) if pc + k in P.stored]
+            if not ops:
+                continue
+            got = self._dispatch_loads(ops, by)
+            if got is None:
+                continue
+            loads, entries = got
+            targets = set()
+            for mem in P.memories:
+                for i in entries:
+                    opd = [mem[pc + k] for k in range(1, 2 if rel else 3)]
+                    for a, (_, base, _, _) in zip(ops, loads):
+                        opd[a - pc - 1] = mem[(base + i) & 0xFFFF]
+                    targets.add(branch_target(pc, opd[0]) if rel else opd[0] | opd[1] << 8)
+            out.append(
+                {
+                    "pc": pc,
+                    "operands": ops,
+                    "loads": loads,
+                    "entries": entries,
+                    "targets": sorted(targets),
+                }
+            )
+        return out
+
+    def _dispatch_loads(self, ops, by):
+        """``(loads, entries)`` of the patched operand bytes ``ops`` (:meth:`dispatch`), every
+        byte stored from one indexed load of an object, all of one index definition, the
+        entries those of each load's stride and phase; else None."""
+        P, loads, entries = self.P, [], None
+        for a in ops:
+            ks = self._table_loads(by.get(a, ()))
+            if len(ks) != 1 or P.insn[ks[0][0]][0]["mode"] not in ("absx", "absy"):
+                return None
+            ext = self.extent(*ks[0])
+            if ext is None:
+                return None
+            loads.append((ks[0][0], ext[4], ext[0], ext[1]))
+            ix = min(self.site[ks[0]]["ix"])
+            mine = {
+                i
+                for i in ((a - ext[4]) & 0xFFFF for a in range(ext[0], ext[1]))
+                if (i - ix) % ext[2] == 0
+            }
+            entries = mine if entries is None else entries & mine
+        if len({P.index_defs(q) for q, _, _, _ in loads}) != 1:
+            return None
+        entries = sorted(i for i in entries if i < 0x100)
+        return (loads, entries) if entries else None
+
     def _table_loads(self, stores):
         """The indexed load sites whose values the stores at ``stores`` write."""
         P, out = self.P, set()
@@ -1431,7 +1272,7 @@ class Declared(Layout):
         self._sites()
         self.code_ranges(code)
         self.loops, self.disagree, self.types, self.spans, self.diagnostics = {}, [], [], [], []
-        self.copies = copies(P, self.site)
+        self.copies = copies(P.graph, P.mem, self.site)
         self.block = {k for k in self.site if self._sweeps(self.addresses(k))}
         homes = collections.defaultdict(list)
         for k in sorted(self.site):

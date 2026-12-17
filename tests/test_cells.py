@@ -84,3 +84,61 @@ def test_a_patched_operand_of_each_voice_copy_is_one_field():
     got = C.cells(lay)
     ops = [lb[f"v{k}"] + 1 for k in range(3)]
     assert got.field_of(ops) is not None and not set(ops) & set(got.scalars)
+
+
+def test_dispatch_tables_give_each_patched_jump_s_targets_within_their_extents():
+    """The ``JMP`` whose operand the split tables patch dispatches over every entry of their
+    extents: the handler the runs never take among its targets."""
+    lay, lb = layout_of(S.DISPATCH)
+    d = only(lay.dispatch())
+    assert d["pc"] == lb["go"] and d["operands"] == [lb["go"] + 1, lb["go"] + 2]
+    assert [(q, b) for q, b, _, _ in d["loads"]] == [
+        (lb["ld"], lb["lo"]),
+        (lb["lh"], lb["hi"]),
+    ]
+    assert [(s, e) for _, _, s, e in d["loads"]] == [
+        (lb["lo"], lb["lo"] + 4),
+        (lb["hi"], lb["hi"] + 4),
+    ]
+    assert d["entries"] == [0, 1, 2, 3]
+    assert d["targets"] == [lb["hd0"], lb["hd1"], lb["hd2"], lb["hd3"]]
+    assert not only(layout_of(S.POINTERS)[0].address_tables())["entries"] == []
+    assert not layout_of(S.POINTERS)[0].dispatch()
+
+
+def test_the_immediates_one_copy_patches_are_one_field_and_synth_s_object():
+    """The copies' immediate operands one copy's store patches are one field over the copies
+    though the others are never stored, and one of synth's objects, as each table's extent
+    is."""
+    lay, lb = layout_of(S.VOICE2)
+    ops = [lb[f"v{k}"] + 1 for k in range(3)]
+    assert lb["v0"] + 1 not in lay.P.stored and lb["v2"] + 1 in lay.P.stored
+    assert ops in [sorted(o) for o in C.objects(lay)]
+    assert C.cells(lay, masks.mask(at=ops)).field_of(ops) is not None
+    assert C.cells(lay).field_of(ops) is None
+    lay, lb = layout_of(S.DISPATCH)
+    assert range(lb["lo"], lb["lo"] + 4) in C.objects(lay)
+
+
+def test_synth_bounds_are_the_layout_s_objects_dispatch_tables_and_tables():
+    """:func:`cells.synth_bounds` takes a layout and gives synth's keyword arguments."""
+    lay, lb = layout_of(S.DISPATCH)
+    got = C.synth_bounds(lay)
+    assert got == {"objects": C.objects(lay), "dispatch": lay.dispatch(), "tables": C.tables(lay)}
+    assert only(got["dispatch"])["pc"] == lb["go"]
+
+
+def test_a_load_s_table_is_every_entry_of_its_extent():
+    """The run reads one entry of a table the code indexes four of: a load's table bytes
+    are its extent's four, not the one entry the run reads."""
+    lay, lb = layout_of(S.REACH)
+    assert dict(C.tables(lay))[lb["rd"]] == list(range(lb["tab"], lb["pad"]))
+
+
+def test_each_load_of_parallel_arrays_has_its_own_array():
+    """Loads of parallel arrays, one past their entries, each have their own array's
+    bytes, not the next array's they overrun into."""
+    lay, lb = layout_of(S.PARALLEL)
+    got = dict(C.tables(lay))
+    assert got[lb["lo"]] == list(range(lb["alo"], lb["ahi"]))
+    assert got[lb["hi"]] == list(range(lb["ahi"], lb["pad"]))

@@ -11,11 +11,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from cloudchaymber import masks
+from cloudchaymber.flow.graph import copies
 from cloudchaymber.flow.memory import INDEXED as INDEXED_MODES
 
-from .extents import copies
-
-__all__ = ["Cells", "Mirror", "WHY", "cells"]
+__all__ = ["Cells", "Mirror", "WHY", "cells", "objects", "synth_bounds", "tables"]
 
 #: Why a byte stays a byte, by the kind of access (or its absence) that keeps it there.
 WHY = ("", "indexed", "pointer", "unknown", "init", "family", "unaccessed")
@@ -191,6 +190,57 @@ def _sites(P):
     return acc, {pc: P.insn[pc][0]["mode"] for pc in P.insn}
 
 
+def _operands(P, acc):
+    """``copies`` of the sites ``acc``, with the immediate operands of the executed copies of
+    an instruction whose operand some copy's store patches and no copies' access of ``acc``
+    reaches: each a load of its operand byte, added to ``acc``."""
+    imm = {
+        (pc, False): {pc + 1}
+        for pc, forms in P.insn.items()
+        if forms[0]["mode"] == "imm" and (pc, False) not in acc and not P.device(pc + 1)
+    }
+    group = copies(P.graph, P.mem, {**acc, **imm})
+    copied = {a for k, ks in group.items() if k in acc and len(ks) > 1 for a in acc[k]}
+    for k, at in imm.items():
+        ks = group.get(k, [k])
+        ops = {q[0] + 1 for q in ks}
+        if len(ks) > 1 and ops & P.stored and not ops & copied:
+            acc[k] = at
+    return {k: ks for k, ks in group.items() if k in acc}
+
+
+def objects(lay):
+    """The memory objects of ``lay`` (a :class:`~.extents.Layout`) a synthetic run may store
+    into where play stores into one (awhbitahl's ``synth`` ``objects``): each object's
+    ``[start, end)`` and each family of copies' bytes, one per copy (:func:`cells` over every
+    byte)."""
+    got = cells(lay, np.ones(0x10000, dtype=bool))
+    fields = [[(b + d) & 0xFFFF for b in bases] for bases, fs in got.structs for d in fs]
+    return [range(o["start"], o["end"]) for o in lay.objects] + fields
+
+
+def tables(lay):
+    """``[(pc, addresses)]``: each indexed load of ``lay`` (a :class:`~.extents.Layout`) with
+    an extent, and the bytes of its extent its index reaches at its stride and the phase its
+    runs read it at."""
+    out = []
+    for pc, store in sorted(lay.site):
+        ext = None if store else lay.extent(pc, store)
+        if ext is None:
+            continue
+        start, end, stride, _, base = ext
+        ix = min(lay.site[(pc, store)]["ix"])
+        out.append((pc, [a for a in range(start, end) if (a - base - ix) % stride == 0]))
+    return out
+
+
+def synth_bounds(lay):
+    """``{"objects", "dispatch", "tables"}``: awhbitahl ``synth``'s keyword arguments of
+    ``lay``, the :class:`~.extents.Layout` of the song set's certified facts: its
+    :func:`objects`, dispatch tables (:meth:`~.extents.Layout.dispatch`) and :func:`tables`."""
+    return {"objects": objects(lay), "dispatch": lay.dispatch(), "tables": tables(lay)}
+
+
 def _views(lay, acc):
     """``{(pc, False): (base, top, reads)}``: each indexed load of an object reaching past the
     bytes it indexes, from its base to the last byte it may reach (``top`` inclusive), with
@@ -215,11 +265,9 @@ def cells(lay, candidates=None):
     acc, mode = _sites(P)
     if candidates is None:
         candidates = masks.mask(at=sorted(P.stored))
-    candidates = candidates.copy()
-    for a in np.flatnonzero(candidates).tolist():
-        if P.device(a) or P.stack(a):
-            candidates[a] = False
-    group = copies(P, acc)
+    candidates = candidates & ~masks.mask(P.volatile)
+    candidates[0x100:0x200] = False
+    group = _operands(P, acc)
     why = np.zeros(0x10000, dtype=np.int8)
     found, done = [], set()
     for k, at in sorted(acc.items()):
