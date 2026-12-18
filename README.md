@@ -14,6 +14,8 @@ The stack it belongs to, its job in it and the rules it follows are described in
   tables.
 - [docs/cells.md](docs/cells.md): `darc_cyty.cells`, scalar cells, record fields, view bytes,
   the mirrors of cell stores a view read sees, and awhbitahl synth's bounds (`synth_bounds`).
+- [docs/because.md](docs/because.md): `darc_cyty.because`, why a byte is what the model makes
+  it: its object's end, cell class, overrun entry and mirror, with the fact keys that decided.
 
 ## Install
 
