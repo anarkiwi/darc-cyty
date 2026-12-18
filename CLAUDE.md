@@ -17,9 +17,10 @@ changing anything: it says what this library owns, what it never does and how da
 
 ## Boundaries
 
-- Inputs are certified facts (any object shaped as awhbitahl's `Certified`), cloudchaymber's code
-  bounds, start images, volatile ranges and external assertions. darc-cyty owns no facts type and
-  no fact union: those are awhbitahl's.
+- Inputs are certified facts (any object shaped as `awhbitahl.facts.Facts`), start images,
+  volatile ranges and external assertions. darc-cyty computes its code bounds from the facts with
+  cloudchaymber's ranges. It owns no facts type and no fact union: those are awhbitahl's
+  (`awhbitahl.facts.Facts`, `awhbitahl.facts.union`).
 - darc-cyty never imports deity-informant or its consumers, never runs code and never emits C.
 - Certified facts are the proof: nothing they give is re-derived statically. A fact outside a
   static bound is an error to diagnose, never a residue to accept.
