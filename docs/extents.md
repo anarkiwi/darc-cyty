@@ -23,8 +23,10 @@ sites' value flow reads none of them, starts past them (`claimed`): a lower tabl
 bytes its sites' value flow reaches inside its index families' domains, and each domain. Its
 families' other arrays above it move as many entries where their value flow allows.
 
-`layout(facts, images, entries, volatile, names, code)` gives the `Layout`; `names` (a device model's
-register at an address) types device stores.
+`layout(facts, images, entries, volatile, names, code=None)` gives the `Layout`; `names` (a device
+model's register at an address) types device stores. Without `code`, the code's index ranges are
+`code_ranges(P)`: cloudchaymber's (`ranges.index_ranges` of `ranges.Code`) over the certified
+graph, with the bytes of the instructions no store writes as the only memory.
 
 ## Dataflow
 
@@ -249,3 +251,14 @@ read reads the object's overrun entries, a store does nothing.
 - `contradicted`: a declared overrun of no indexed site, of a block operation, of no table, of
   a site with no access past its table, or of a site overrunning another table;
 - `undeclared`: where overruns are declared, an overrunning site that is not.
+
+## Presentation extents
+
+`Layout.extents()` gives the objects as presentation extents for a disassembler, as plain data in
+the fields of dejennings' `Extent` (`start`, `end`, `stride`, `kind`, `high`):
+
+- `splits()` gives `(low start, high start, entries)` for each low and high byte array of one value:
+  a record type's words and an address table's split low and high tables. Each byte is in one pair,
+  and each pair becomes a `split` extent.
+- The rest of each object becomes `bytes` rows of its tables' stride where they share one, else
+  rows of one byte.

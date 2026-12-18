@@ -10,6 +10,7 @@ import collections
 from dataclasses import dataclass, field
 
 from awhbitahl.facts import footprint, song_data
+from cloudchaymber import ranges
 from cloudchaymber.flow import memory, program, semantics
 from cloudchaymber.flow.graph import Graph, UnionFind, branch_target, inductions
 from cloudchaymber.flow.graph import copies
@@ -17,7 +18,16 @@ from cloudchaymber.flow.lattice import Bits, Tags
 from cloudchaymber.flow.memory import INDEXED
 from cloudchaymber.flow.solve import solve
 
-__all__ = ["Layout", "Overrun", "Program", "layout", "KINDS", "PROOFS", "ENTRIES"]
+__all__ = [
+    "Layout",
+    "Overrun",
+    "Program",
+    "code_ranges",
+    "layout",
+    "KINDS",
+    "PROOFS",
+    "ENTRIES",
+]
 
 #: Locations that hold no data value.
 NONVALUE = frozenset({"N", "Z", "C", "V", "D", "I", "B", "SP", "PC"})
@@ -205,7 +215,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
     fstored: dict = field(default_factory=dict)
 
 
-class Layout:  # pylint: disable=too-many-instance-attributes
+class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
     """The tables, objects, block operations and overruns of the certified runs ``P``."""
 
     def __init__(self, P, code):
@@ -1052,6 +1062,55 @@ class Layout:  # pylint: disable=too-many-instance-attributes
             if any(e[2] == "volatile" for e in o.get("entries", ()))
         ]
 
+    def splits(self):
+        """``[(low start, high start, entries)]``: the low and high byte arrays of one value,
+        from the record types' words and the address tables, each byte in one pair."""
+        out, used = [], set()
+        pairs = [(lo, hi) for t in self.types for lo, hi in t["words"]]
+        pairs += [(t["lo"], t["hi"]) for t in self.address_tables()]
+        for lo, hi in sorted(set(pairs)):
+            ends = [self._span_end(a) for a in (lo, hi)]
+            if None in ends:
+                continue
+            n = min(ends[0] - lo, ends[1] - hi)
+            cells = set(range(lo, lo + n)) | set(range(hi, hi + n))
+            if n > 0 and not cells & used:
+                used |= cells
+                out.append((lo, hi, n))
+        return out
+
+    def _span_end(self, a):
+        """The end of the type field starting at ``a``, else of the object holding ``a``."""
+        for t in self.types:
+            for f in t["fields"]:
+                if f["start"] == a:
+                    return f["end"]
+        return next((o["end"] for o in self.objects if o["start"] <= a < o["end"]), None)
+
+    def extents(self):
+        """The objects as presentation extents, dejennings ``Extent`` fields as plain data
+        (``start``, ``end``, ``stride``, ``kind``, ``high``): :meth:`splits` as ``split``,
+        the rest of each object as ``bytes`` rows of its tables' stride where they share one."""
+        out, taken = [], set()
+        for lo, hi, n in self.splits():
+            out.append({"start": lo, "end": lo + n, "stride": 1, "kind": "split", "high": hi})
+            taken |= set(range(lo, lo + n)) | set(range(hi, hi + n))
+        for o in self.objects:
+            strides = {self.tables[j].stride for j in o["tables"]}
+            whole = not taken & set(range(o["start"], o["end"]))
+            stride = strides.pop() if whole and len(strides) == 1 else 1
+            a = o["start"]
+            while a < o["end"]:
+                if a in taken:
+                    a += 1
+                    continue
+                b = a
+                while b < o["end"] and b not in taken:
+                    b += 1
+                out.append({"start": a, "end": b, "stride": stride, "kind": "bytes", "high": None})
+                a = b
+        return sorted(out, key=lambda e: e["start"])
+
     def json(self):
         """The layout as JSON-ready data: objects with their proofs, overruns and overrun
         entries, blocks."""
@@ -1149,11 +1208,20 @@ def words(fields):
     return sorted(out)
 
 
-def layout(facts, images, entries, volatile, names, code):
+def code_ranges(P):
+    """Per indexed instruction of ``P`` (a :class:`Program`) the code's index range over its
+    certified graph, the bytes of its instructions no store writes its only memory."""
+    mem = P.memories[0]
+    consts = {a: mem[a] for a in P.code if a not in P.stored}
+    return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, P.volatile)))
+
+
+def layout(facts, images, entries, volatile, names, code=None):
     """The :class:`Layout` of run ``facts`` of ``entries`` from the start ``images``,
     ``volatile`` the device ranges, ``names`` the device register at an address and ``code``
-    the lift's index ranges (:func:`ranges.index_ranges`)."""
-    return Layout(Program(facts, images, entries, volatile, names), code)
+    the lift's index ranges (:func:`ranges.index_ranges`), by default :func:`code_ranges`."""
+    P = Program(facts, images, entries, volatile, names)
+    return Layout(P, code_ranges(P) if code is None else code)
 
 
 #: A lift's ``tables`` for no table detection: the lift uses no extent objects.
