@@ -649,3 +649,18 @@ s2:     STA $2002
         STA $2012
         RTS
 """
+#: A table a masked counter indexes, read up to the subroutine after it, which runs.
+INTO_CODE = """
+play:   INC cnt
+        LDA cnt
+        AND #3
+        TAX
+rd:     LDA tab,X
+        STA $C000
+        JSR sub
+        RTS
+tab:    !byte 1,2,3
+sub:    RTS
+cnt:    !byte 0
+end:
+"""
