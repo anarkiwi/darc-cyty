@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import programs as S
-from certified import layout_of, object_at, only
+from certified import inputs, layout_of, object_at, only
 from darc_cyty import extents
 
 
@@ -297,3 +297,27 @@ def test_imports_first(module):
 def test_an_access_is_named_by_its_direction_and_instruction():
     """A store is W and a load R, before its instruction's address."""
     assert extents.label(0x1234, True) == "W$1234" and extents.label(0x10, False) == "R$0010"
+
+
+def test_a_layout_without_code_ranges_works_them_out_itself():
+    """Given no code ranges, the layout takes the code's own over its certified graph: the
+    selector masked to two bits still ends its table at the code's four entries."""
+    args, lb = inputs(S.REACH)
+    lay = extents.layout(*args[:-1])
+    o = object_at(lay, lb["tab"])
+    assert (o["end"], o["proof"]["kind"]) == (lb["pad"], "range")
+    assert object_at(extents.layout(*args[:-1], {}), lb["tab"])["proof"]["kind"] != "range"
+
+
+def test_presentation_extents_split_words_and_keep_record_strides():
+    """A low and a high array of one value are one split extent; a table of records is rows of
+    its stride; a table read by sites of two strides is rows of one byte."""
+    lay, lb = layout_of(S.PARALLEL)
+    assert lay.extents() == [
+        {"start": lb["alo"], "end": lb["ahi"], "stride": 1, "kind": "split", "high": lb["ahi"]}
+    ]
+    lay, lb = layout_of(S.POINTERS)
+    assert lay.splits() == [(lb["lo"], lb["hi"], 2)]
+    lay, _ = layout_of(S.RECORDS)
+    [rec] = lay.extents()
+    assert rec["kind"] == "bytes" and rec["stride"] == 7 and rec["end"] - rec["start"] == 21

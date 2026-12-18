@@ -1,14 +1,12 @@
 """Certified run facts of small assembled 6502 programs and the layouts built from them.
 
 Each program is ACME source assembled at :data:`ORG` by jennings, its ``play`` certified from the
-image by awhbitahl over the volatile range :data:`IO`. The code's index ranges are cloudchaymber's
-over the certified runs' graph, the code's constant bytes its only memory."""
+image by awhbitahl over the volatile range :data:`IO`. The code's index ranges are darc-cyty's
+(:func:`extents.code_ranges`)."""
 
 from typing import NamedTuple
 
 from awhbitahl import runfacts
-from cloudchaymber import ranges
-from cloudchaymber.flow import memory
 from jennings import acme
 
 from darc_cyty import extents
@@ -43,9 +41,7 @@ def certify(img, labels):
 
 def code_ranges(facts, img, labels):
     """Per indexed instruction the code's index range over the certified runs' graph."""
-    P = extents.Program(facts, [img], [labels["play"]], [IO])
-    consts = {a: img[a] for a in P.code if a not in P.stored}
-    return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, [IO])))
+    return extents.code_ranges(extents.Program(facts, [img], [labels["play"]], [IO]))
 
 
 def inputs(src):
