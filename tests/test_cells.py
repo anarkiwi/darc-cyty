@@ -106,6 +106,22 @@ def test_dispatch_tables_give_each_patched_jump_s_targets_within_their_extents()
     assert not layout_of(S.POINTERS)[0].dispatch()
 
 
+def test_dispatches_sharing_a_table_take_the_entries_their_own_index_ranges_allow():
+    """Two dispatches through one table: the unguarded one over every entry, the one past a
+    ``CPY #2`` / ``BCC`` guard only over entries 2 and up, never the handlers below."""
+    lay, lb = layout_of(S.SHARED_DISPATCH)
+    got = {d["pc"]: d for d in lay.dispatch()}
+    assert sorted(got) == [lb["ja"], lb["jg"]]
+    assert {q for d in got.values() for q, _, _, _ in d["loads"]} == {lb["la"], lb["lg"]}
+    assert {(s, e) for d in got.values() for _, _, s, e in d["loads"]} == {
+        (lb["tab"], lb["tab"] + 4)
+    }
+    assert got[lb["ja"]]["entries"] == [0, 1, 2, 3]
+    assert got[lb["ja"]]["targets"] == [lb[f"h{k}"] for k in range(4)]
+    assert got[lb["jg"]]["entries"] == [2, 3]
+    assert got[lb["jg"]]["targets"] == [lb["h2"], lb["h3"]]
+
+
 def test_the_immediates_one_copy_patches_are_one_field_and_synth_s_object():
     """The copies' immediate operands one copy's store patches are one field over the copies
     though the others are never stored, and one of synth's objects, as each table's extent

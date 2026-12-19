@@ -610,6 +610,34 @@ hi:     !byte >hd0, >hd1, >hd2, >hd3
 end:
 """
 
+#: Two ``JSR`` dispatches through one table of handlers' low bytes at a counter: the first over
+#: every index, the second only past a ``CPY #2`` / ``BCC`` guard, so at indexes 2 and up.
+SHARED_DISPATCH = """
+play:   LDY pos
+        INY
+        CPY #4
+        BNE keep
+        LDY #0
+keep:   STY pos
+la:     LDA tab,Y
+        STA ja+1
+ja:     JSR h0
+        LDY pos
+        CPY #2
+        BCC done
+lg:     LDA tab,Y
+        STA jg+1
+jg:     JSR h0
+done:   RTS
+h0:     RTS
+h1:     RTS
+h2:     RTS
+h3:     RTS
+pos:    !byte 0
+tab:    !byte <h0, <h1, <h2, <h3
+end:
+"""
+
 #: Per-voice copies each testing its own immediate: the third alone counts its operand down,
 #: so play stores only its copy's.
 VOICE2 = """

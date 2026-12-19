@@ -1,7 +1,7 @@
 """Dump the memory model of every test fixture program as JSON, to compare dependency versions.
 
 Usage: ``python tools/models.py OUT.json``; then ``python tools/models.py --diff A.json B.json``
-names each fixture whose ``layout.json`` or ``cells.json`` differs and the keys that do."""
+names each fixture whose ``layout.json``, ``dispatch`` or ``cells.json`` differs and how."""
 
 import argparse
 import json
@@ -29,11 +29,15 @@ def fixtures():
 
 
 def models():
-    """``{name: {"layout", "cells"}}``: each fixture's layout and cells JSON."""
+    """``{name: {"layout", "dispatch", "cells"}}``: each fixture's layout, dispatch and cells."""
     out = {}
     for name, src in tqdm(fixtures().items(), desc="fixtures", unit="program"):
         lay, _ = layout_of(src)
-        out[name] = {"layout": lay.json(), "cells": C.cells(lay).json()}
+        out[name] = {
+            "layout": lay.json(),
+            "dispatch": lay.dispatch(),
+            "cells": C.cells(lay).json(),
+        }
     return json.loads(json.dumps(out))
 
 
@@ -41,9 +45,12 @@ def diff(a, b):
     """``[(name, part, keys)]``: the fixtures, parts and top-level keys differing between them."""
     got = []
     for name in sorted(set(a) | set(b)):
-        for part in ("layout", "cells"):
+        for part in ("layout", "dispatch", "cells"):
             x, y = a.get(name, {}).get(part, {}), b.get(name, {}).get(part, {})
-            keys = sorted(k for k in set(x) | set(y) if x.get(k) != y.get(k))
+            if isinstance(x, list) or isinstance(y, list):
+                keys = [] if x == y else ["*"]
+            else:
+                keys = sorted(k for k in set(x) | set(y) if x.get(k) != y.get(k))
             if keys:
                 got.append((name, part, keys))
     return got

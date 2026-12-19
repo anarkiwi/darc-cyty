@@ -925,8 +925,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         """``[{pc, operands, loads, entries, targets}]``: each executed ``JMP``, ``JSR`` or
         branch whose patched operand bytes (``operands``) stores take from indexed loads of one
         index definition (``loads`` per operand byte ``(pc, base, start, end)``, its object's
-        extent), with the index values all of them hold within their extents (``entries``) and
-        the targets those entries give in each start state, ascending."""
+        extent), the index values all of them hold within their extents and code index ranges
+        (``entries``) and the targets those entries give in each start state, ascending."""
         P, out = self.P, []
         by = collections.defaultdict(list)
         for (pc, store), at in P.f.accesses.items():
@@ -965,7 +965,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
     def _dispatch_loads(self, ops, by):
         """``(loads, entries)`` of the patched operand bytes ``ops`` (:meth:`dispatch`), every
         byte stored from one indexed load of an object, all of one index definition, the
-        entries those of each load's stride and phase; else None."""
+        entries those of each load's stride and phase its code index range (or its runs) allows;
+        else None."""
         P, loads, entries = self.P, [], None
         for a in ops:
             ks = self._table_loads(by.get(a, ()))
@@ -981,6 +982,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 for i in ((a - ext[4]) & 0xFFFF for a in range(ext[0], ext[1]))
                 if (i - ix) % ext[2] == 0
             }
+            if ks[0] in self.index:
+                mine &= set(self.index[ks[0]].values) | set(self.site[ks[0]]["ix"])
             entries = mine if entries is None else entries & mine
         if len({P.index_defs(q) for q, _, _, _ in loads}) != 1:
             return None
