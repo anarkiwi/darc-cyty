@@ -197,7 +197,9 @@ values the runs take at the low table's load. Both are in `json()`.
 bytes stores take from indexed absolute loads of one index definition, one load per byte:
 `{pc, operands, loads, entries, targets}`. `loads` gives per operand byte its load's
 `(pc, base, start, end)`, the extent of the object it reads. `entries` are the index values
-every load's extent holds, in each load's stride and at the phase its runs read it at; `targets`
+every load's extent holds, in each load's stride and at the phase its runs read it at, within
+each load's code index range (`ranges`) or taken by its runs: a load that shares its table with
+another under a narrower guard gets only the entries its own range allows; `targets`
 the transfer's targets those entries give in each start state (a branch's from its offset). The
 runs may take only some of them. awhbitahl's `synth` reaches the others (docs/cells.md,
 *Synth's objects*).
