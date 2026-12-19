@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "darc-cyty"
-version = "0.6.1"
+version = "0.6.2"
 description = "The memory model of a 6502 program from its certified run facts: tables and their extents, overrun entries, mirrored variables and self-modified cells, records, and external memory assertions."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,7 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Topic :: Software Development :: Disassemblers",
 ]
-dependencies = ["cloudchaymber>=0.14.0", "awhbitahl>=0.7.4", "numpy>=1.23", "tqdm>=4.60"]
+dependencies = ["cloudchaymber>=0.14.0", "awhbitahl>=0.8.0", "numpy>=1.23", "tqdm>=4.60"]
 
 [project.optional-dependencies]
 dev = ["jennings>=0.38.1", "pytest", "pytest-xdist", "pytest-cov", "pytest-timeout", "build", "black", "pylint", "pysayme>=0.9.0"]

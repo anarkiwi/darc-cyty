@@ -33,3 +33,7 @@ pip install -e '.[dev]'
 ```
 
 `check.sh` runs black, pylint, pysayme in behaviour mode and the tests with coverage.
+
+`tools/models.py OUT.json` dumps every test fixture's `layout.json()` and `cells.json()`;
+`tools/models.py --diff A.json B.json` names the fixtures that differ, to compare dependency
+versions.
