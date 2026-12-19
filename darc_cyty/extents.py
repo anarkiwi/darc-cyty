@@ -102,21 +102,27 @@ class Flow:
 class Program(program.Program):
     """The certified runs of ``facts`` as cloudchaymber's ``flow.program.Program`` (their
     forms, graph and reaching definitions), its stored and code bytes awhbitahl's footprint,
-    with the song data and ``names`` naming device registers."""
+    with the song data and ``names`` naming device registers, resolved once into ``names``
+    ``{address: register name}`` over the volatile ranges so the program pickles."""
 
     def __init__(self, facts, images, entries, volatile=(), names=None):
         # pylint: disable=too-many-arguments,too-many-positional-arguments
         mem = bytes(images[0])
         _, stored, code = footprint(facts, mem)
         super().__init__(facts, images, entries, volatile, stored, code)
-        self.names = names
+        self.names = {}
+        for lo, hi in self.volatile if names is not None else ():
+            for a in range(lo, hi):
+                got = getattr(names(a), "name", None)
+                if got is not None:
+                    self.names[a] = got
         self.song = song_data(facts, mem)
 
     def tag(self, addrs):
         """The device register named at every one of ``addrs``, None where they name not one."""
-        if self.names is None or not addrs or not all(self.device(a) for a in addrs):
+        if not addrs or not all(self.device(a) for a in addrs):
             return None
-        got = {getattr(self.names(a), "name", None) for a in addrs}
+        got = {self.names.get(a) for a in addrs}
         return got.pop() if len(got) == 1 and None not in got else None
 
 

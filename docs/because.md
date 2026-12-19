@@ -20,6 +20,9 @@ because(layout, cells, addr) ->
  "kind": "volatile|smc|variable|code|data|unread"}
 ```
 
+`because` is exported at package level (`darc_cyty.because(layout, cells, addr)`) and stays in
+its module (`from darc_cyty.because import because`).
+
 `layout_because(layout, addr)` gives the layout half of the record: `addr`, `object`, `by`,
 `end` and `entry`. `cell_because(cells, addr)` gives the cell half: `addr`, `class`, `why` and
 `mirror`.
