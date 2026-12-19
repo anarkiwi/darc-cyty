@@ -24,7 +24,9 @@ bytes its sites' value flow reaches inside its index families' domains, and each
 families' other arrays above it move as many entries where their value flow allows.
 
 `layout(facts, images, entries, volatile, names, code=None)` gives the `Layout`; `names` (a device
-model's register at an address) types device stores. Without `code`, the code's index ranges are
+model's register at an address, any callable) types device stores. `Program` resolves it once
+over the volatile ranges into `names` (`{address: register name}`), so a `Layout` pickles and
+loads back the same model. Without `code`, the code's index ranges are
 `code_ranges(P)`: cloudchaymber's (`ranges.index_ranges` of `ranges.Code`) over the certified
 graph, with the bytes of the instructions no store writes as the only memory.
 
