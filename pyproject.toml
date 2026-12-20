@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "darc-cyty"
-version = "0.6.4"
+version = "0.7.0"
 description = "The memory model of a 6502 program from its certified run facts: tables and their extents, overrun entries, mirrored variables and self-modified cells, records, and external memory assertions."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -25,6 +25,7 @@ __all__ = [
     "Program",
     "code_ranges",
     "layout",
+    "observed",
     "KINDS",
     "PROOFS",
     "ENTRIES",
@@ -1025,9 +1026,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         sites a run's index lies outside of (:func:`.flow.memory.check`)."""
         self.code = dict(got)
         self.index = {k: got[k[0]] for k in sorted(self.site) if k[0] in got}
-        observed = {k: s["ix"] for k, s in self.site.items()}
+        indices = {k: s["ix"] for k, s in self.site.items()}
         self.contradicted = [
-            {"site": label(*k), "outside": out} for k, out in memory.check(got, observed)
+            {"site": label(*k), "outside": out} for k, out in memory.check(got, indices)
         ]
 
     def range_counts(self):
@@ -1496,3 +1497,27 @@ def declared(facts, images, entries, volatile, names, code, tables):
     index ranges) over ``tables``, a :class:`Declaration` or its JSON form."""
     decl = tables if isinstance(tables, Declaration) else Declaration.from_json(tables)
     return Declared(Program(facts, images, entries, volatile, names), decl, code)
+
+
+def observed(facts, image, volatile=()):
+    """Presentation extents for an observation, without inferring object bounds.
+
+    Join adjacent data bytes only where a single access site touched both. Omit
+    instruction bytes, the hardware stack and caller-supplied volatile ranges.
+    """
+    loaded, stored, code = footprint(facts, image)
+    data = (loaded | stored) & ~code
+    data[0x100:0x200] = False
+    for lo, hi in volatile:
+        data[lo:hi] = False
+    joins = set()
+    for addresses in facts.accesses.values():
+        at = frozenset(addresses)
+        joins.update(a for a in at if a and a - 1 in at)
+    out = []
+    for a in data.nonzero()[0].tolist():
+        if a in joins and data[a - 1]:
+            out[-1]["end"] = a + 1
+        else:
+            out.append({"start": a, "end": a + 1, "stride": 1, "kind": "bytes", "high": None})
+    return out
