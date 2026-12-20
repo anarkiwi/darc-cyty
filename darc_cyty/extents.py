@@ -18,6 +18,7 @@ from cloudchaymber.flow.graph import copies
 from cloudchaymber.flow.lattice import Bits, Tags
 from cloudchaymber.flow.memory import INDEXED
 from cloudchaymber.flow.solve import solve
+from . import mapped
 
 __all__ = [
     "Layout",
@@ -237,6 +238,9 @@ class Table:  # pylint: disable=too-many-instance-attributes
 
 class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
     """The tables, objects, block operations and overruns of the certified runs ``P``."""
+
+    mapped = ()
+    mapped_fetches = frozenset()
 
     def __init__(self, P, code):
         self.P = P
@@ -1114,6 +1118,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         """The objects as presentation extents, dejennings ``Extent`` fields as plain data
         (``start``, ``end``, ``stride``, ``kind``, ``high``): :meth:`splits` as ``split``,
         the rest of each object as ``bytes`` rows of its tables' stride where they share one."""
+        if self.mapped:
+            return list(mapped.presentation(self.mapped, self.mapped_fetches))
         out, taken = [], set()
         for lo, hi, n in self.splits():
             out.append({"start": lo, "end": lo + n, "stride": 1, "kind": "split", "high": hi})
@@ -1177,6 +1183,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         ]
         return {
             "objects": objs,
+            **({"mapped": list(self.mapped)} if self.mapped else {}),
             "blocks": blocks,
             "types": types,
             "pointers": self.pointers(),
@@ -1241,12 +1248,16 @@ def code_ranges(P):
     return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, P.volatile)))
 
 
-def layout(facts, images, entries, volatile, names, code=None):
+def layout(facts, images, entries, volatile, names, code=None, *, machine=None):
     """The :class:`Layout` of run ``facts`` of ``entries`` from the start ``images``,
     ``volatile`` the device ranges, ``names`` the device register at an address and ``code``
     the lift's index ranges (:func:`ranges.index_ranges`), by default :func:`code_ranges`."""
     P = Program(facts, images, entries, volatile, names)
-    return Layout(P, code_ranges(P) if code is None else code)
+    result = Layout(P, code_ranges(P) if code is None else code)
+    if machine is not None and facts.banks is not None:
+        result.mapped = tuple(mapped.indexed(facts, machine))
+        result.mapped_fetches = {addr for addr, _ in facts.bank_fetches}
+    return result
 
 
 #: A lift's ``tables`` for no table detection: the lift uses no extent objects.

@@ -313,3 +313,16 @@ over RAM in banks 0 and 2. Only accessed bytes appear in each range.
 Pass `copied=` with half-open destination ranges when the listing already
 places copies. This suppresses generic data rows at those addresses while
 retaining observed video roles such as bytes copied to the text matrix.
+
+## Mapped indexed accesses
+
+With awhbitahl 0.9 or later, pass the certification map as `machine=` to
+`layout`. Its `mapped` rows group the observed indices by mapping, CPU
+instruction, operand slot, direction, base and backing store. The addresses
+are `range(start, end, stride)` paired in order with `indices`. A gap that
+breaks the stride starts another row. These ends describe observed reach
+and make no claim about unobserved bytes or allocation boundaries.
+
+A store under a ROM targets RAM. The flat presentation includes only
+adjacent RAM runs with fetched bytes excluded. Changes in supporting sites
+split runs. ROM, I/O and CPU port rows remain available in the mapped report.
