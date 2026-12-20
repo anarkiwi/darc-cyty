@@ -47,7 +47,7 @@ def _end_by(lay, o):
             if t.start == at
             for k in sorted(t.sites)
         ]
-        for (pc, store, _), pairs in sorted(lay.P.f.bases.items()):
+        for (pc, store, _), pairs in sorted(lay.P.bases.items()):
             if any(b == at for b, _ in pairs) and pc in lay.P.insn:
                 if lay.P.insn[pc][0]["mode"] in ("indy", "indx"):
                     got.append(_key(pc, store, [at], "base"))

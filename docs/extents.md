@@ -7,6 +7,10 @@ the entries, the volatile ranges, a device model's register names and the code's
 ([Index ranges](#index-ranges)); it runs no code and emits no C. deity-informant lifts with it
 ([cgen](https://github.com/anarkiwi/deity-informant/blob/main/docs/cgen.md#table-extents)).
 
+Port-banked certificates lack ordered access slots and indexed bases. The layout uses
+certified per-instruction accesses for byte classes and leaves inferred index ranges and
+base-dependent tables empty. Supply the RAM image left by init for code under ROM.
+
 ## Sites and tables
 
 A site is an indexed absolute access (`abs,X`, `abs,Y`, `zp,X`, `zp,Y`) whose instruction the

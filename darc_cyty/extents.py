@@ -7,6 +7,7 @@ bound), else at the bytes its accesses reach. An access past its table's extent 
 from __future__ import annotations
 
 import collections
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 from awhbitahl.facts import footprint, song_data
@@ -109,7 +110,19 @@ class Program(program.Program):
         # pylint: disable=too-many-arguments,too-many-positional-arguments
         mem = bytes(images[0])
         _, stored, code = footprint(facts, mem)
-        super().__init__(facts, images, entries, volatile, stored, code)
+        flow = facts
+        if facts.slots is None:
+            # An empty slot map selects cloudchaymber's per-instruction access fallback.
+            flow = SimpleNamespace(
+                executed=facts.executed,
+                edges=facts.edges,
+                accesses=facts.accesses,
+                fetches=facts.fetches,
+                slots={},
+            )
+        super().__init__(flow, images, entries, volatile, stored, code)
+        self.f = facts
+        self.bases = facts.bases or {}
         self.names = {}
         for lo, hi in self.volatile if names is not None else ():
             for a in range(lo, hi):
@@ -237,7 +250,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 self.flow.edge(("F", st["base"]), st["node"])
         classes(P, self.flow)
         self.tags, self.tagwhy = self.flow.tags, self.flow.tagwhy
-        self.loops = inductions(P)
+        self.loops = inductions(P) if P.bases else {}
         self.copies = copies(P.graph, P.mem, self.site)
         self.joined, self.disagree = {}, []
         self._tables()
@@ -253,10 +266,10 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         """``site`` ``{(pc, store): {base, ix, node}}``: indexed absolute accesses with one
         base; ``bybase`` the sites of each base."""
         P, bases = self.P, collections.defaultdict(set)
-        for (pc, _, _), pairs in P.f.bases.items():
+        for (pc, _, _), pairs in P.bases.items():
             bases[pc].update(b for b, _ in pairs)
         self.site = {}
-        for (pc, store, i), pairs in sorted(P.f.bases.items()):
+        for (pc, store, i), pairs in sorted(P.bases.items()):
             if pc not in P.insn:
                 continue
             b, *more = sorted(bases[pc])
@@ -548,7 +561,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             out.append((lo, "volatile", f"${lo:04X} is volatile"))
         out.append((0x100, "volatile", "$0100 is the stack page"))
         out.append((0x10000, "range", "the end of memory"))
-        for (pc, _, _), pairs in P.f.bases.items():
+        for (pc, _, _), pairs in P.bases.items():
             if pc in P.insn and P.insn[pc][0]["mode"] in ("indy", "indx"):
                 out += [(b, "anchor", f"{label(pc, False)} points at ${b:04X}") for b, _ in pairs]
         written = collections.defaultdict(set)
@@ -883,7 +896,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         the bytes its pointer is read from, the pointer values its certified runs take and
         the least and greatest index added to them."""
         out = []
-        for (pc, store, i), pairs in sorted(self.P.f.bases.items()):
+        for (pc, store, i), pairs in sorted(self.P.bases.items()):
             forms = self.P.insn.get(pc)
             if not forms or forms[0]["mode"] not in ("indx", "indy") or not pairs:
                 continue
@@ -1220,6 +1233,8 @@ def words(fields):
 def code_ranges(P):
     """Per indexed instruction of ``P`` (a :class:`Program`) the code's index range over its
     certified graph, the bytes of its instructions no store writes its only memory."""
+    if P.f.slots is None:
+        return {}
     mem = P.memories[0]
     consts = {a: mem[a] for a in P.code if a not in P.stored}
     return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, P.volatile)))
