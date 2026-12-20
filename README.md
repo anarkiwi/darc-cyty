@@ -37,3 +37,6 @@ pip install -e '.[dev]'
 `tools/models.py OUT.json` dumps every test fixture's `layout.json()`, `dispatch()` and
 `cells.json()`; `tools/models.py --diff A.json B.json` names the fixtures that differ, to compare
 dependency versions or changes.
+
+`tools/psid.py SIDFILE [--song N] [--at ADDR ...] [--json OUT]` runs a PSID tune's init, certifies
+play from the state it leaves and prints darc-cyty's `because` record of each address.
