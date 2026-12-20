@@ -321,3 +321,15 @@ def test_presentation_extents_split_words_and_keep_record_strides():
     lay, _ = layout_of(S.RECORDS)
     [rec] = lay.extents()
     assert rec["kind"] == "bytes" and rec["stride"] == 7 and rec["end"] - rec["start"] == 21
+
+
+def test_a_table_written_through_one_index_and_read_through_a_related_one_is_one_object():
+    """Stores at the selected index and the byte after it, and a load one below at that index
+    plus one, index one object over the table's bytes they reach: none overruns it."""
+    lay, lb = layout_of(S.RELATED)
+    o = object_at(lay, lb["tbl"])
+    assert o["end"] == lb["end"]
+    sites = {k for j in o["tables"] for k in lay.tables[j].sites}
+    assert sites == {(lb["wa"], True), (lb["wb"], True), (lb["rd"], False)}
+    assert not o["overruns"] and not lay.overruns()
+    assert lay.kind(lb["tbl"] + 2) == lay.kind(lb["tbl"] + 7) == "variable"

@@ -692,3 +692,31 @@ sub:    RTS
 cnt:    !byte 0
 end:
 """
+
+
+#: A per-voice table written at an index a counter selects (2, 4 or 6) and its next byte, and
+#: read through a base one below it at that index plus one, as a related index source.
+RELATED = """
+play:   LDX cnt
+        LDY yv,X
+        LDA #7
+wa:     STA tbl,Y
+wb:     STA tbl+1,Y
+        STY rp
+        LDY rp
+        INY
+        SEC
+rd:     SBC tbl-1,Y
+        STA $C000
+        INX
+        CPX #3
+        BNE k
+        LDX #0
+k:      STX cnt
+        RTS
+cnt:    !byte 0
+rp:     !byte 0
+yv:     !byte 2,4,6
+tbl:    !byte 1,2,3,4,5,6,7,8
+end:
+"""
