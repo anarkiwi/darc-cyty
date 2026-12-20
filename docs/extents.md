@@ -280,3 +280,23 @@ bytes, the hardware stack and half-open volatile ranges. Contiguous reads or
 writes by one site form a row, with overlapping runs joined. Gaps stay open.
 Pass each bank and execution stage separately. These rows describe coverage
 and carry no claims about object boundaries, overruns or unobserved executions.
+
+## Types of observed bytes
+
+`darc_cyty.typed.rows(facts, image, volatile=(), state=None)` gives presentation
+extents with evidence in the name. It keeps the byte exclusions of `observed`.
+The run must supply instruction starts, edges, fetched opcodes and accesses.
+
+Two indexed accumulator loads using the same register and index set can supply
+a pointer through adjacent zero-page stores followed by an indirect Y load or
+store, an indirect jump, or through two pushes followed by RTS. The last case
+pushes the high byte first. Interior instructions require a single observed
+predecessor. Modified instructions, modified table bytes, mixed opcodes and
+inconsistent target sets prevent recognition. Adjacent pairs form words.
+Separated bytes keep their partner addresses. Only verified observed jump
+and RTS targets can seed code descent.
+
+A snapshot with `vic` and `cia2` registers selects the screen matrix and
+enabled sprites. Names describe the snapshot configuration. A CPU access may
+have occurred under a different configuration. Character ROM windows, unused
+sprite padding and disabled sprite slots do not establish RAM roles.
