@@ -270,3 +270,13 @@ the fields of dejennings' `Extent` (`start`, `end`, `stride`, `kind`, `high`):
   and each pair becomes a `split` extent.
 - The rest of each object becomes `bytes` rows of its tables' stride where they share one, else
   rows of one byte.
+
+## Observed access extents
+
+`extents.observed(facts, image, volatile=())` accepts the executed starts, fetches
+and access sets of one run and its flat memory image. It returns the same row
+format as `Layout.extents()`. Rows cover only touched bytes outside instruction
+bytes, the hardware stack and half-open volatile ranges. Contiguous reads or
+writes by one site form a row, with overlapping runs joined. Gaps stay open.
+Pass each bank and execution stage separately. These rows describe coverage
+and carry no claims about object boundaries, overruns or unobserved executions.
