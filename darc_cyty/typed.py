@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from cloudchaymber.flow.graph import LEN
+from cloudchaymber.masks import mask
 
 from .extents import observed
 
@@ -146,11 +147,12 @@ def _video(mem, state):
                 yield start, start + 63, f"sprite {i} data via ${ptr:04X}", False
 
 
-def rows(facts, image, volatile=(), state=None):
+def rows(facts, image, volatile=(), state=None, *, copied=()):
     """Dejennings extents for accessed RAM. Each name gives the observed use.
 
     A video role describes the supplied snapshot. Only observed control targets
-    may seed descent. Split data pointers stay bytes.
+    may seed descent. Split data pointers stay bytes. Hide copied destinations
+    (half-open ranges) unless they have an observed display role.
     """
     mem = bytes(image)
     plain = observed(facts, mem, volatile)
@@ -167,6 +169,9 @@ def rows(facts, image, volatile=(), state=None):
             for p in range(a, end):
                 if p in cells:
                     labels[p].add(role)
+    if copied:
+        destinations = mask(copied)
+        cells = {p for p in cells if p in labels or not destinations[p]}
     words = {}
     for lo, hi, sink, use in _pointers(facts, mem, cells, pred, succ, written):
         why = f"{sink} at ${use:04X}"
@@ -180,7 +185,7 @@ def rows(facts, image, volatile=(), state=None):
     out = []
     for row in plain:
         for p in range(row["start"], row["end"]):
-            if p - 1 in words:
+            if p not in cells or p - 1 in words:
                 continue
             kind = words.get(p, "bytes")
             stride = 2 if p in words else 1

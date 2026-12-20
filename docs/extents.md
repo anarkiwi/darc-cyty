@@ -309,3 +309,7 @@ bytes copied to the text matrix. No printable-byte test is involved.
 Bitmap mode marks the matrix as colour data and the selected 8000-byte
 pixel range as bitmap data. The VIC's character ROM window takes precedence
 over RAM in banks 0 and 2. Only accessed bytes appear in each range.
+
+Pass `copied=` with half-open destination ranges when the listing already
+places copies. This suppresses generic data rows at those addresses while
+retaining observed video roles such as bytes copied to the text matrix.

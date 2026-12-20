@@ -159,3 +159,13 @@ def test_screen_text_requires_an_observed_copy_to_text_mode():
     facts.accesses[0x803, True].add(0x4401)
     facts = replace(facts, edges=facts.edges | {(0x830, 0x803)})
     assert not source(_display())
+
+
+def test_copy_destinations_keep_only_observed_display_roles():
+    facts = Facts(accesses={(0x800, True): {0x47E7, 0x47E8, 0x6000, 0x6001}})
+    copied = [(0x47E7, 0x47E9), (0x6000, 0x6002)]
+    mem = bytes(65536)
+    assert not rows(facts, mem, copied=copied)
+    got = rows(facts, mem, [(0x6001, 0x6002)], _display(), copied=copied)
+    assert [(r["start"], r["end"]) for r in got] == [(0x47E7, 0x47E8), (0x6000, 0x6001)]
+    assert "screen text" in got[0]["name"] and "character set" in got[1]["name"]
