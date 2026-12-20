@@ -87,7 +87,7 @@ def test_ambiguous(case):
 def test_vic():
     mem = bytearray(65536)
     state = SimpleNamespace(vic=bytearray(64), cia2=bytes([2, 0, 3]))
-    state.vic[0x11], state.vic[0x15], state.vic[0x18] = 16, 1, 16
+    state.vic[0x11], state.vic[0x15], state.vic[0x18] = 16, 1, 0x14
     mem[0x47F8] = 0x80
     facts = Facts(accesses={(1, True): {0x4400, 0x47F8, 0x47F9, 0x6000, 0x603F, 0x400}})
     got = {r["start"]: r["name"] for r in rows(facts, mem, state=state)}
@@ -98,3 +98,64 @@ def test_vic():
     state.vic[0x15] = 0
     assert not any("sprite" in r["name"] for r in rows(facts, mem, state=state))
     assert not rows(Facts(), mem, state=state)
+
+
+def _display(d011=0x10, d018=0x18, bank=1):
+    state = SimpleNamespace(vic=bytearray(64), cia2=bytes([bank ^ 3, 0, 3]))
+    state.vic[0x11], state.vic[0x18] = d011, d018
+    return state
+
+
+def test_character_generator_ecm_mapping_and_rom():
+    mem = bytes(65536)
+    facts = Facts(accesses={(2, False): {0x6000, 0x61FF, 0x6200, 0x67FF, 0x6800, 0x1000}})
+
+    def roles(state):
+        return {r["start"] for r in rows(facts, mem, state=state) if "character set" in r["name"]}
+
+    assert roles(_display()) == {0x6000, 0x61FF, 0x67FF}
+    assert roles(_display(0x50)) == {0x6000, 0x61FF}
+    assert not roles(_display(0x10, 0x14, 0))
+    invalid = _display(0x50)
+    invalid.vic[0x16] = 16
+    assert not roles(invalid) and not roles(_display(0))
+
+
+def test_bitmap_excludes_unobserved_padding_and_character_rom():
+    facts = Facts(accesses={(2, True): {0, 4095, 4096, 7999, 0x6000, 0x7F3F, 0x7F40}})
+
+    def active(state):
+        return {
+            r["start"] for r in rows(facts, bytes(65536), state=state) if "bitmap at" in r["name"]
+        }
+
+    assert active(_display(0x30)) == {0x6000, 0x7F3F}
+    assert active(_display(0x30, 0x10, 0)) == {0, 4095}
+    assert not active(_display(0x70)) and not active(_display(0x20))
+
+
+def test_screen_text_requires_an_observed_copy_to_text_mode():
+    mem = bytearray(65536)
+    mem[0x800:0x806] = bytes.fromhex("bd 00 30 9d 00 44")
+    mem[0x3000:0x3005] = b"HELLO"
+    facts = Facts(
+        executed={0x800, 0x803},
+        edges={(0x800, 0x803)},
+        fetches={0x800: {0xBD}, 0x803: {0x9D}},
+        accesses={(0x800, False): {0x3000, 0x3001}, (0x803, True): {0x4400, 0x4401}},
+    )
+
+    def source(state):
+        return [
+            (r["start"], r["end"])
+            for r in rows(facts, mem, state=state)
+            if "text source" in r["name"]
+        ]
+
+    assert source(_display()) == [(0x3000, 0x3002)]
+    assert not source(_display(0x30)) and not source(_display(0x10, 0x28))
+    facts.accesses[0x803, True].remove(0x4401)
+    assert not source(_display())
+    facts.accesses[0x803, True].add(0x4401)
+    facts = replace(facts, edges=facts.edges | {(0x830, 0x803)})
+    assert not source(_display())

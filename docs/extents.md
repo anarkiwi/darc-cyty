@@ -300,3 +300,12 @@ A snapshot with `vic` and `cia2` registers selects the screen matrix and
 enabled sprites. Names describe the snapshot configuration. A CPU access may
 have occurred under a different configuration. Character ROM windows, unused
 sprite padding and disabled sprite slots do not establish RAM roles.
+
+Display roles require DEN and a valid combination of ECM, BMM and MCM.
+Text mode identifies screen codes, plus the selected RAM character generator
+(64 characters under ECM, 256 otherwise). A matching indexed LDA and STA
+with one observed path and identical indices identifies immutable source
+bytes copied to the text matrix. No printable-byte test is involved.
+Bitmap mode marks the matrix as colour data and the selected 8000-byte
+pixel range as bitmap data. The VIC's character ROM window takes precedence
+over RAM in banks 0 and 2. Only accessed bytes appear in each range.
