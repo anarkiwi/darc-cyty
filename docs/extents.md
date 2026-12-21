@@ -79,7 +79,9 @@ never bounds a table.
   are one array (fields, next-entry views, offset views). The arrays of a family of one-byte
   stride share one index domain: as many entries as the shortest of the members' own extents
   and the gap between consecutive arrays' bases no other table starts between. A table ends
-  one domain past its start where that comes before its own end (`parallel`).
+  one domain past its start where that comes before its own end (`parallel`). This
+  requires distinct array starts and a shared domain that includes the start of every
+  member view. Otherwise the family supplies no upper bound.
 
 An object's end is its tables' latest. A site whose code range ends past its table's end, as
 far as the code lets it read, is a diagnostic (`disagreements`), not a choice between them.

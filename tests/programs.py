@@ -720,3 +720,62 @@ yv:     !byte 2,4,6
 tbl:    !byte 1,2,3,4,5,6,7,8
 end:
 """
+
+COINCIDENT = """
+play:   LDX cnt
+        CPX #2
+        BCC out
+        LDA tab-2,X
+        STA $C010
+out:    LDA tab,X
+        STA $C000
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+tab:    !byte 0,1,2,3
+"""
+
+DISJOINT = """
+play:   LDX cnt
+        CPX #2
+        BCS far
+near:   LDA tab,X
+        JMP out
+far:    LDA tab+5,X
+out:    STA $C010
+        LDA other,X
+        STA $C000
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+tab:    !byte 0,1,2,3,4,5,6,7,8
+other:  !byte 0,1,2,3
+"""
+
+EXECUTED_GAP = """
+play:   JSR pad
+        LDX #0
+        JSR rec
+        LDX #4
+        JSR rec
+        LDX #8
+        JSR rec
+        LDX #0
+        LDA other,X
+        STA $C000
+        RTS
+rec:    LDA tab,X
+        STA $C001
+        RTS
+tab:    !byte 0,1,2
+pad:    RTS
+other:  !byte 0,1,2,3,4
+"""

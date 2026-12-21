@@ -366,3 +366,25 @@ def test_serialized_pointer_sinks():
     assert extents.word_reason(record, low, high) == "different-address-sinks"
     del record["address_sinks"]
     assert extents.word_reason(record, low, high) == "unresolved-sink-pair"
+
+
+def test_coincident_starts_are_one_view():
+    """The lower bound of an offset access brings it to the same start as the direct one."""
+    lay, lb = layout_of(S.COINCIDENT)
+    assert not lay.types
+    assert {(t.start, t.end) for t in lay.tables} == {(lb["tab"], lb["tab"] + 4)}
+
+
+def test_disjoint_offset_views_require_a_domain_covering_both_starts():
+    """The near arm's two bytes cannot bound the far arm or the four-entry parallel array."""
+    lay, lb = layout_of(S.DISJOINT)
+    assert lay.extent(lb["far"], False)[:2] == (lb["tab"] + 7, lb["other"])
+    assert object_at(lay, lb["other"])["end"] == lb["other"] + 4
+    assert not lay.overruns()
+
+
+def test_combined_fields_cannot_join_views_across_executed_code():
+    """A byte view changes the record stride and exposes an executed byte in the gap."""
+    lay, lb = layout_of(S.EXECUTED_GAP)
+    assert object_at(lay, lb["other"])["end"] == lb["other"] + 1
+    assert object_at(lay, lb["tab"])["end"] <= lb["other"]

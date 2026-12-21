@@ -7,6 +7,7 @@ bound), else at the bytes its accesses reach. An access past its table's extent 
 from __future__ import annotations
 
 import collections
+from bisect import bisect_left, insort
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 
@@ -471,9 +472,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             for ts in tabs:
                 for j in ts:
                     self.same[j] |= ts
-            if len(roots) < 2:
-                continue
             starts = [start[r] for r in roots]
+            if len(set(starts)) < 2:
+                continue
             mine = {self.tables[j].start for ts in tabs for j in ts}
             others = sorted(set(self.starts) - mine)
             gaps = [
@@ -698,24 +699,43 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             return reach, {"kind": "flow", "at": reach, "detail": "its sites' value flow ends"}
         return end, {"kind": kind_, "at": end, "detail": why}
 
+    def _bounded_groups(self, cuts, written):
+        """Split a proposed merge where its combined fields prove an earlier boundary."""
+        pending = collections.deque(self._merge(cuts, written))
+        firsts = [self.tables[ms[0]].start for ms in pending]
+        while pending:
+            ms = pending.popleft()
+            end, proof = self._own_end(ms, cuts, written, firsts)
+            split = bisect_left(ms, end, key=lambda j: self.tables[j].start)
+            if 0 < split < len(ms):
+                insort(firsts, self.tables[ms[split]].start)
+                self.joined.pop(ms[split], None)
+                pending.appendleft(ms[split:])
+                pending.appendleft(ms[:split])
+            else:
+                yield ms, (end, proof)
+
     def _objects(self):
         """``objects``: the groups of tables (:meth:`_merge`) in address order, each ending at
         the last of its tables' ends: its own (:meth:`_own_end`), or earlier where an index
         family's domain ends it (``parallel``), with its overruns."""
         cuts, written = self._cuts()
-        groups = self._merge(cuts, written)
-        firsts = sorted(min(self.tables[j].start for j in ms) for ms in groups)
-        own = {}
-        for ms in groups:
-            end, proof = self._own_end(ms, cuts, written, firsts)
-            for j in ms:
-                own[j] = (end, proof)
+        groups, own = [], {}
+        for ms, bound in self._bounded_groups(cuts, written):
+            groups.append(ms)
+            own.update(dict.fromkeys(ms, bound))
         dom = {}
         for fam in self.fams:
             if any(self.tables[j].stride > 1 for ts in fam["tables"] for j in ts):
                 continue
             lens = [own[j][0] - s for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
             n = min(lens + ([fam["gap"]] if fam["gap"] else []))
+            if any(
+                self.tables[j].start >= s + n
+                for s, ts in zip(fam["starts"], fam["tables"])
+                for j in ts
+            ):
+                continue
             for s, ts in zip(fam["starts"], fam["tables"]):
                 for j in ts:
                     if j not in dom or s + n > dom[j][0]:
