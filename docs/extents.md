@@ -326,3 +326,23 @@ and make no claim about unobserved bytes or allocation boundaries.
 A store under a ROM targets RAM. The flat presentation includes only
 adjacent RAM runs with fetched bytes excluded. Changes in supporting sites
 split runs. ROM, I/O and CPU port rows remain available in the mapped report.
+
+### Explaining a proposed word
+
+Pass a type from `layout.json()["types"]` and the low and high field starts
+to `darc_cyty.extents.word_reason(record, low, high)`. The result describes
+the stored decision in that direction.
+
+| Result | Evidence |
+|---|---|
+| `paired` | The ordered pair appears in `words`. |
+| `different-word-pair` | Another chosen pairing occupies a requested field. |
+| `no-shared-record` | The record lacks two distinct requested fields. |
+| `no-common-half-tags` | No low tag matches a high tag. |
+| `different-address-sinks` | The pointer halves feed disjoint instructions. |
+| `ambiguous-low-half` | Every shared sink also uses the proposed low field as a high half. |
+| `unresolved-sink-pair` | The visible evidence allows the pairing but the stored decision omits it. |
+
+`address_sinks` maps decimal field starts to instruction lists by address
+tag (`alo`, `ahi`). Older snapshots can lack these lists, leaving the
+specific reason for an unpaired pointer unresolved.
