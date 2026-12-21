@@ -333,3 +333,36 @@ def test_a_table_written_through_one_index_and_read_through_a_related_one_is_one
     assert sites == {(lb["wa"], True), (lb["wb"], True), (lb["rd"], False)}
     assert not o["overruns"] and not lay.overruns()
     assert lay.kind(lb["tbl"] + 2) == lay.kind(lb["tbl"] + 7) == "variable"
+
+
+def test_word_reason():
+    """The persisted matching wins over tags and a low half must be exclusive."""
+    record = {
+        "fields": [
+            [1, 1, ["X_LO"]],
+            [2, 2, ["X_HI"]],
+            [3, 3, ["X_LO", "X_HI"]],
+            [4, 4, ["Y_HI"]],
+            [5, 5, ["X_HI"]],
+        ],
+        "words": [[1, 2]],
+    }
+    assert extents.word_reason(record, 1, 2) == "paired"
+    assert extents.word_reason(record, 1, 5) == "different-word-pair"
+    assert extents.word_reason(record, 3, 5) == "ambiguous-low-half"
+    assert extents.word_reason(record, 3, 4) == "no-common-half-tags"
+    assert extents.word_reason(record, 3, 6) == "no-shared-record"
+
+
+def test_serialized_pointer_sinks():
+    """Address bytes consumed by different instructions do not form one pointer."""
+    lay, _ = layout_of(S.PARALLEL)
+    t = only(lay.types)
+    for field, tag, pc in zip(t["fields"], ("alo", "ahi"), (16, 32)):
+        field.update(tags=[tag], sinks={tag: {pc}})
+    t["words"] = extents.words(t["fields"])
+    record = only(lay.json()["types"])
+    low, high = (f["start"] for f in t["fields"])
+    assert extents.word_reason(record, low, high) == "different-address-sinks"
+    del record["address_sinks"]
+    assert extents.word_reason(record, low, high) == "unresolved-sink-pair"

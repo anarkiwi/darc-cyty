@@ -1175,6 +1175,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         types = [
             {
                 "fields": [[f["start"], f["end"] - 1, f["tags"]] for f in t["fields"]],
+                "address_sinks": _address_sinks(t["fields"]),
                 "records": t["records"],
                 "words": t["words"],
                 "unequal": t["unequal"],
@@ -1219,6 +1220,46 @@ def _halves(f):
     return out
 
 
+def _address_sinks(fields):
+    """Keep the instruction identity needed to distinguish pointer halves in JSON."""
+    return {
+        str(f["start"]): {
+            tag: sorted(f["sinks"][tag], key=lambda pc: -1 if pc is None else pc) for tag in tags
+        }
+        for f in fields
+        if (tags := [tag for tag in f["tags"] if tag in ("alo", "ahi")])
+    }
+
+
+def _lows(halves):
+    return {x for x, half in halves if not half and (x, 1) not in halves}
+
+
+def word_reason(record, low, high):
+    """Explain an ordered pair of field starts in one serialized layout type."""
+    tags = {start: names for start, _, names in record["fields"]}
+    if low == high or low not in tags or high not in tags:
+        return "no-shared-record"
+    if [low, high] in record["words"]:
+        return "paired"
+    if any(low in pair or high in pair for pair in record["words"]):
+        return "different-word-pair"
+    return _rejection(tags[low], tags[high], record.get("address_sinks", {}), low, high)
+
+
+def _rejection(lo, hi, sinks, low, high):
+    left = _halves({"tags": lo, "sinks": sinks.get(str(low), {})})
+    right = _halves({"tags": hi, "sinks": sinks.get(str(high), {})})
+    shared = {x for x, half in left if not half and (x, 1) in right}
+    if shared:
+        if not shared.intersection(_lows(left)):
+            return "ambiguous-low-half"
+        return "unresolved-sink-pair"
+    if "alo" in lo and "ahi" in hi:
+        return "different-address-sinks"
+    return "no-common-half-tags"
+
+
 def words(fields):
     """``[[low start, high start]]``: field pairs of a type, one taken as the low half of the
     values the other is the high half of at the same sink and never as their high half; pairs
@@ -1226,7 +1267,7 @@ def words(fields):
     halves = [_halves(f) for f in fields]
     cands = []
     for i, h in enumerate(halves):
-        lows = {x for x, half in h if not half and (x, 1) not in h}
+        lows = _lows(h)
         for j, g in enumerate(halves):
             if j != i and any((x, 1) in g for x in lows):
                 cands.append((any((x, 0) in g for x in lows), abs(j - i), i, j))
