@@ -5,6 +5,7 @@ from collections import defaultdict
 from cloudchaymber.flow.graph import LEN
 from cloudchaymber.masks import mask
 
+from .display import snapshot
 from .extents import observed
 
 
@@ -112,41 +113,6 @@ def _pointers(facts, mem, cells, pred, succ, written):
             yield lo + i, hi + i, sink, use
 
 
-def _video(mem, state):
-    """RAM roles selected by the effective CIA2 bank, D018 and enabled sprites."""
-    vic, cia = state.vic, state.cia2
-    bank = (~int(cia[0]) & int(cia[2]) & 3) << 14
-    screen = bank + ((int(vic[0x18]) & 0xF0) << 6)
-
-    def ram(addr):
-        return not 0x1000 <= (addr & 0x7FFF) < 0x2000
-
-    ctrl = int(vic[0x11])
-    extended, bitmap, multi = ctrl & 64, ctrl & 32, vic[0x16] & 16
-    if ctrl & 16 and not (extended and (bitmap or multi)):
-        if ram(screen):
-            role = "bitmap colours" if bitmap else "screen text"
-            yield screen, screen + 1000, f"screen matrix at ${screen:04X} ({role})", not bitmap
-        if bitmap:
-            start = bank + ((int(vic[0x18]) & 8) << 10)
-            yield start, start + (
-                8000 if ram(start + 4096) else 4096
-            ), f"bitmap at ${start:04X}", False
-        else:
-            start = bank + ((int(vic[0x18]) & 14) << 10)
-            if ram(start):
-                yield start, start + (
-                    512 if extended else 2048
-                ), f"character set at ${start:04X}", False
-    for i in range(8):
-        ptr = screen + 1016 + i
-        if vic[0x15] & (1 << i) and ram(ptr):
-            yield ptr, ptr + 1, f"sprite {i} pointer", False
-            start = bank + mem[ptr] * 64
-            if ram(start):
-                yield start, start + 63, f"sprite {i} data via ${ptr:04X}", False
-
-
 def rows(facts, image, volatile=(), state=None, *, copied=()):
     """Dejennings extents for accessed RAM. Each name gives the observed use.
 
@@ -162,7 +128,7 @@ def rows(facts, image, volatile=(), state=None, *, copied=()):
     labels = defaultdict(set)
     pred, succ, written = _index(facts)
     if state is not None:
-        for a, end, role, text in _video(mem, state):
+        for a, end, role, text in snapshot(mem, state):
             if text:
                 for source, why in _text(facts, mem, cells, a, pred, written):
                     labels[source].add(why)
