@@ -811,3 +811,34 @@ tab:    !byte 0,1,2
 pad:    RTS
 other:  !byte 0,1,2,3,4
 """
+
+#: Arrays one counter indexes to 3: one read only below 3, two stored and read over all four
+#: entries, the last entry of the last sent on its own.
+UNEVEN = """
+play:   LDX cnt
+        CPX #3
+        BCS wide
+low:    LDA level,X
+        STA $C010
+wide:   INC wave,X
+        LDA wave,X
+        STA $C000
+wr:     STA out,X
+        LDA out+3
+        STA $C001
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        LDY #0
+        LDA gap,Y
+        STA $C011
+        RTS
+cnt:    !byte 0
+level:  !byte 1,2,3
+gap:    !byte 9
+wave:   !byte 0,0,0,0
+out:    !byte 0,0,0,0
+end:
+"""

@@ -42,6 +42,8 @@ KINDS = {"alo": "lo", "ahi": "hi", "index": "index", "opcode": "opcode", "branch
 #: base, an index family's domain, the code's index ranges, the value flow, an executed byte,
 #: another table's stored byte, a volatile byte.
 PROOFS = ("anchor", "parallel", "range", "flow", "executed", "written", "volatile", "none")
+#: The proof kinds an end takes from the indexes of its own sites.
+SITE_ENDS = ("range", "flow")
 #: The proof kinds of an extent's start: the lowest base, the code's least index above it, past
 #: executed bytes, past the bytes a lower table claims.
 BEGINS = ("base", "range", "executed", "claimed")
@@ -482,7 +484,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 for (a, x), (b, y) in zip(zip(starts, roots), zip(starts[1:], roots[1:]))
                 if not any(a < s < b for s in others) and b > a and y > x
             ]
-            self.fams.append({"starts": starts, "tables": tabs, "gap": min(gaps, default=None)})
+            self.fams.append(
+                {"starts": starts, "tables": tabs, "sites": ks, "gap": min(gaps, default=None)}
+            )
             for i, ts in enumerate(tabs):
                 for j in ts:
                     self.partner[j] |= {x for o, us in enumerate(tabs) if o != i for x in us} - {j}
@@ -715,6 +719,31 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             else:
                 yield ms, (end, proof)
 
+    def _domain(self, fam, own, dom):
+        """Give ``dom`` ``{table: (end, entries)}`` the domain of index family ``fam``'s arrays:
+        the least of the gap between consecutive arrays and the members' extents ``own`` another
+        thing ends. An end its sites' own indexes give (:data:`SITE_ENDS`) bounds those sites
+        only. A table holds the entries its runs index past that, up to the least extent one of
+        the family's sites overruns: none shows those indexes to be past the arrays."""
+        arrays = [(s, j) for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
+        lens = [own[j][0] - s for s, j in arrays if own[j][1]["kind"] not in SITE_ENDS]
+        lens += [fam["gap"]] if fam["gap"] else []
+        n = min(lens, default=None)
+        if n is None or any(self.tables[j].start >= s + n for s, j in arrays):
+            return
+        sites = set(fam["sites"])
+        top = {k: self.site[k]["base"] + self.values(k, flow=True)[-1] + 1 for k in self.owner}
+        past = [
+            own[j][0] - s
+            for s, j in arrays
+            if any(top[k] > own[j][0] for k in sites.intersection(self.tables[j].sites))
+        ]
+        for s, j in arrays:
+            took = max(top[k] for k in self.tables[j].sites) - s
+            m = max(n, min([took, *past]))
+            if j not in dom or s + m > dom[j][0]:
+                dom[j] = (s + m, m)
+
     def _objects(self):
         """``objects``: the groups of tables (:meth:`_merge`) in address order, each ending at
         the last of its tables' ends: its own (:meth:`_own_end`), or earlier where an index
@@ -728,18 +757,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         for fam in self.fams:
             if any(self.tables[j].stride > 1 for ts in fam["tables"] for j in ts):
                 continue
-            lens = [own[j][0] - s for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
-            n = min(lens + ([fam["gap"]] if fam["gap"] else []))
-            if any(
-                self.tables[j].start >= s + n
-                for s, ts in zip(fam["starts"], fam["tables"])
-                for j in ts
-            ):
-                continue
-            for s, ts in zip(fam["starts"], fam["tables"]):
-                for j in ts:
-                    if j not in dom or s + n > dom[j][0]:
-                        dom[j] = (s + n, n)
+            self._domain(fam, own, dom)
         self.objects = []
         for ms in groups:
             for j in ms:
