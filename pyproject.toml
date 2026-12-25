@@ -22,7 +22,7 @@ classifiers = [
 dependencies = ["cloudchaymber>=0.14.0", "awhbitahl>=0.8.10", "numpy>=1.23", "tqdm>=4.60"]
 
 [project.optional-dependencies]
-dev = ["jennings>=0.38.1", "pytest", "pytest-xdist", "pytest-cov", "pytest-timeout", "build", "black", "pylint", "pysayme>=0.9.0"]
+dev = ["jennings>=0.38.1", "pytest", "pytest-xdist", "pytest-cov", "pytest-timeout", "build", "black", "pylint", "pypsid>=0.1.1", "pysayme>=0.9.0"]
 
 [project.urls]
 Homepage = "https://github.com/anarkiwi/darc-cyty"

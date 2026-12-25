@@ -6,10 +6,10 @@ Usage: ``python tools/psid.py SIDFILE [--song N] [--at ADDR ...] [--json OUT]``.
 import argparse
 import json
 import pathlib
-import struct
 import sys
 
 from awhbitahl import provenance, runfacts
+from pypsid import SidFile
 
 from darc_cyty import because
 from darc_cyty import cells as C
@@ -21,16 +21,12 @@ IO = ((0xD000, 0xE000),)
 
 def load(data):
     """``(image, init, play)`` of PSID file bytes ``data``: its data placed at its load address
-    in a 64 KiB image."""
-    if data[:4] not in (b"PSID", b"RSID"):
-        raise ValueError("not a PSID or RSID file")
-    offset, at, init, play = struct.unpack(">HHHH", data[6:14])
-    body = data[offset:]
-    if at == 0:
-        at, body = body[0] | body[1] << 8, body[2:]
+    in an image of the whole address space."""
+    sid = SidFile.parse(data)
+    at = sid.load_address
     img = bytearray(0x10000)
-    img[at : at + len(body)] = body[: 0x10000 - at]
-    return bytes(img), init or at, play
+    img[at : at + len(sid.image)] = sid.image[: 0x10000 - at]
+    return bytes(img), sid.header.init_address or at, sid.header.play_address
 
 
 def model(data, song=1):
