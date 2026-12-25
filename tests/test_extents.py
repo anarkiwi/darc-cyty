@@ -36,6 +36,17 @@ def test_parallel_arrays_end_at_the_next_and_share_its_domain():
     assert rng == {lb["alo"]: (0, 3), lb["ahi"]: (0, 3)}
 
 
+@pytest.mark.parametrize("gap", ["LDA gap,Y", "LDA gap"])
+def test_an_array_read_over_fewer_entries_bounds_no_wider_one_of_its_family(gap):
+    """An array its guard reads over three entries, whether a table follows it or not, ends no
+    array of its index family the runs index over four: no site overruns, so the last entry
+    each stores is its own."""
+    lay, lb = layout_of(S.UNEVEN.replace("LDA gap,Y", gap))
+    got = {n: object_at(lay, lb[n])["end"] - lb[n] for n in ("level", "wave", "out")}
+    assert got == {"level": 3, "wave": 4, "out": 4}
+    assert not lay.overruns()
+
+
 def test_bases_over_disjoint_index_values_are_offset_views_of_one_array():
     """Sites a family applies to bases further apart than a stride over disjoint index values
     view one array: neither bounds the other and nothing overruns."""

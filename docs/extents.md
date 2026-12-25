@@ -78,7 +78,12 @@ never bounds a table.
   family. Within a family, bases a stride or less apart, or whose index values are disjoint,
   are one array (fields, next-entry views, offset views). The arrays of a family of one-byte
   stride share one index domain: as many entries as the shortest of the members' own extents
-  and the gap between consecutive arrays' bases no other table starts between. A table ends
+  another thing ends (an anchor, an executed, written or volatile byte) and the gap between
+  consecutive arrays' bases no other table starts between. An end a member's own sites'
+  indexes give (`range`, `flow`) says how far those sites go, not where the family's arrays
+  end, so it bounds no other member. A member the certified runs index past the domain holds
+  those entries too, up to the shortest own extent a site of the family overruns: an index no
+  site takes past an array's end is an entry's. A table ends
   one domain past its start where that comes before its own end (`parallel`). This
   requires distinct array starts and a shared domain that includes the start of every
   member view. Otherwise the family supplies no upper bound.
