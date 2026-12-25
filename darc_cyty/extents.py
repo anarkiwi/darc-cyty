@@ -291,17 +291,28 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             self.bybase[s["base"]].append(k)
 
     def _tables(self):
-        """``tables`` of the sites; ``block`` the loop-bounded dense sweeps across another
-        table's start, grouped apart."""
+        """``tables`` of the sites; ``block`` the loop-bounded (``loops`` or :meth:`_swept`)
+        dense sweeps across another table's start, grouped apart."""
         self.block = set()
         self._group()
-        for k in self.loops:
-            if k in self.site:
-                at = sorted(self.tables[self.owner[k]].at[k])
-                if at[-1] - at[0] + 1 == len(at) and any(at[0] < s <= at[-1] for s in self.starts):
+        for k in self.site:
+            at = sorted(self.tables[self.owner[k]].at[k])
+            dense = at[-1] - at[0] + 1 == len(at)
+            if dense and any(at[0] < s <= at[-1] for s in self.starts):
+                if k in self.loops or self._swept(k):
                     self.block.add(k)
         if self.block:
             self._group()
+
+    def _swept(self, k):
+        """Whether site ``k``'s index is a counter one of its definitions steps from its own
+        value, over exactly the values the code bounds it to: a loop whatever computes its
+        first value."""
+        P, v = self.P, self.values(k)
+        if len(v) == 256 or set(v) != self.site[k]["ix"]:
+            return False
+        steps = {d: P.defs[d] for d in P.index_defs(k[0])}
+        return any(pc in P.insn and d in P.reach(pc, reg) for d, (pc, reg) in steps.items())
 
     def _group(self):
         """``tables`` of the sites but block operations, by start: bases a field apart within

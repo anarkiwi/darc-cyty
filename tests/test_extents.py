@@ -80,6 +80,25 @@ def test_a_loop_sweeping_across_a_table_is_a_block_operation():
     ]
 
 
+@pytest.mark.parametrize("zero", ["LDA #0\n        TAX", "LDA cnt\n        AND #0\n        TAX"])
+def test_a_loop_from_a_computed_first_index_is_a_block_operation(zero):
+    """A clearing loop whose counter starts from a transferred or masked zero sweeps the table
+    after its buffer as one starting from an immediate does: every store is made, no overrun."""
+    lay, lb = layout_of(S.SWEEP.replace("LDX #0\n        LDA #0", zero))
+    assert lay.block == {(lb["clr"], True)} and not lay.overruns()
+    assert object_at(lay, lb["tab"])["end"] == lb["tab"] + 3
+
+
+def test_a_sweep_the_code_does_not_bound_is_no_block_operation():
+    """A counter the code lets past the values the runs take proves no sweep: its store stays
+    its buffer's."""
+    src = S.SWEEP.replace("CPX #6", "CPX top").replace(
+        "cnt:    !byte 0", "cnt: !byte 0\ntop: !byte 6"
+    )
+    lay, _ = layout_of(src)
+    assert not lay.block
+
+
 def test_kinds_name_a_word_half_or_a_role():
     """A device register's kind is its word half by name, else a control value; address,
     index and code tags are their own."""
