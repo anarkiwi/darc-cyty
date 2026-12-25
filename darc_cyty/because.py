@@ -49,7 +49,7 @@ def _end_by(lay, o):
         ]
         for (pc, store, _), pairs in sorted(lay.P.bases.items()):
             if any(b == at for b, _ in pairs) and pc in lay.P.insn:
-                if lay.P.insn[pc][0]["mode"] in ("indy", "indx"):
+                if lay.P.insn[pc][0]["mode"] == "indy":
                     got.append(_key(pc, store, [at], "base"))
         return got
     if kind == "executed":

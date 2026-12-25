@@ -602,6 +602,31 @@ d1:     !byte 8
 end:
 """
 
+#: Three pointers play steps and reads through (zp,X), X choosing the pointer.
+POINTERS_X = """
+play:   LDX cnt
+wr:     INC $F0,X
+rd:     LDA ($F0,X)
+        STA $C010
+        INX
+        INX
+        CPX #6
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        LDA $F0
+        AND #3
+        STA $F0
+        LDA $F2
+        AND #3
+        STA $F2
+        LDA $F4
+        AND #3
+        STA $F4
+        RTS
+cnt:    !byte 0
+end:
+"""
 #: Play steps a field of three records seven bytes apart through one routine called with each
 #: record's offset in ``X``: one access reaching one address per record.
 RECORDS = """

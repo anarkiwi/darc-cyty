@@ -583,7 +583,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         out.append((0x100, "volatile", "$0100 is the stack page"))
         out.append((0x10000, "range", "the end of memory"))
         for (pc, _, _), pairs in P.bases.items():
-            if pc in P.insn and P.insn[pc][0]["mode"] in ("indy", "indx"):
+            if pc in P.insn and P.insn[pc][0]["mode"] == "indy":
                 out += [(b, "anchor", f"{label(pc, False)} points at ${b:04X}") for b, _ in pairs]
         written = collections.defaultdict(set)
         for j, t in enumerate(self.tables):
@@ -964,12 +964,15 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
     def pointers(self):
         """``[{pc, store, pointer, targets, index}]`` of each ``(zp),Y`` or ``(zp,X)`` access:
         the bytes its pointer is read from, the pointer values its certified runs take and
-        the least and greatest index added to them."""
+        the least and greatest index added to them (none to a ``(zp,X)`` pointer, whose fact
+        pairs are its own address and value)."""
         out = []
         for (pc, store, i), pairs in sorted(self.P.bases.items()):
             forms = self.P.insn.get(pc)
             if not forms or forms[0]["mode"] not in ("indx", "indy") or not pairs:
                 continue
+            if forms[0]["mode"] == "indx":
+                pairs = {(p, 0) for _, p in pairs}
             slots = self.P.slots.get(pc, [])
             held = sorted({a for j, s, at in slots if not s and j < i for a in at})
             ix = sorted({x for _, x in pairs})

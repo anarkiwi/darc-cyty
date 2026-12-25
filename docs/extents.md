@@ -57,8 +57,9 @@ The evidence bounds each table: its anchors, its sites' code index ranges and th
 certified runs take at its sites over every start state (value flow). What one run reached
 never bounds a table.
 
-- **Anchors.** Every table start is an anchor, and so is every `(zp),Y` or `(zp,X)` pointer's
-  base the facts give. A byte the code names only as an absolute operand is none: it may lie
+- **Anchors.** Every table start is an anchor, and so is every `(zp),Y` pointer's base the
+  facts give. A `(zp,X)` access has no base: its fact pairs hold the pointer's own address
+  and its value, which steps through the data. A byte the code names only as an absolute operand is none: it may lie
   inside a table.
 - **Objects.** A table holds each table starting at its start, and each starting inside the
   bytes its sites' value flow reaches before a cut (`joined`), but a table the code starts
