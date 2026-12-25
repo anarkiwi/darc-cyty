@@ -1136,15 +1136,29 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
 
     def extents(self):
         """The objects as presentation extents, dejennings ``Extent`` fields as plain data
-        (``start``, ``end``, ``stride``, ``kind``, ``high``): :meth:`splits` as ``split``,
-        the rest of each object as ``bytes`` rows of its tables' stride where they share one."""
+        (``start``, ``end``, ``stride``, ``kind``, ``high``): the :meth:`splits` a
+        :meth:`dispatch` jumps through as ``split``, the rest of each object as ``bytes`` rows
+        of its tables' stride where they share one, and of an object with executed code between
+        its cells the bytes :func:`observed` alone."""
         if self.mapped:
             return list(mapped.presentation(self.mapped, self.mapped_fetches))
         out, taken = [], set()
+        jumps = {tuple(base for _, base, _, _ in d["loads"]) for d in self.dispatch()}
+        image = self.P.memories[0]
+        code = footprint(self.P.f, image)[2]
+        touched = observed(self.P.f, image, self.P.volatile)
         for lo, hi, n in self.splits():
+            if (lo, hi) not in jumps:
+                continue
             out.append({"start": lo, "end": lo + n, "stride": 1, "kind": "split", "high": hi})
             taken |= set(range(lo, lo + n)) | set(range(hi, hi + n))
         for o in self.objects:
+            if code[o["start"] : o["end"]].any():
+                for e in touched:
+                    lo, hi = max(e["start"], o["start"]), min(e["end"], o["end"])
+                    if lo < hi:
+                        out.append({**e, "start": lo, "end": hi})
+                continue
             strides = {self.tables[j].stride for j in o["tables"]}
             whole = not taken & set(range(o["start"], o["end"]))
             stride = strides.pop() if whole and len(strides) == 1 else 1

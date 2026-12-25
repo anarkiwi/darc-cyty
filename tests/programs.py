@@ -487,6 +487,38 @@ v1:     !byte 0,0
 v2:     !byte 0,0
 end:
 """
+#: Voice blocks of code, each with a counter after its jump, one counter a call indexed by the
+#: blocks' length; the branch over the last instruction of a block is always taken.
+THREADED = """
+play:   LDX cnt
+        INC c0,X
+        TXA
+        CLC
+        ADC #c1-c0
+        CMP #3*(c1-c0)
+        BCC keep
+        LDA #0
+keep:   STA cnt
+b0:     LDA #0
+        BEQ e0
+        INC $C020
+e0:     JMP b1
+c0:     !byte 0
+b1:     LDA #0
+        BEQ e1
+u1:     INC $C020
+e1:     JMP b2
+c1:     !byte 0
+b2:     LDA #0
+        BEQ e2
+u2:     INC $C020
+e2:     JMP done
+c2:     !byte 0
+done:   RTS
+cnt:    !byte 0
+end:
+"""
+
 #: A pointer pair loaded from split tables of low and high bytes, read through (zp),Y.
 POINTERS = """
 play:   LDX cnt
