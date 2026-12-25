@@ -269,7 +269,10 @@ the fields of dejennings' `Extent` (`start`, `end`, `stride`, `kind`, `high`):
 
 - `splits()` gives `(low start, high start, entries)` for each low and high byte array of one value:
   a record type's words and an address table's split low and high tables. Each byte is in one pair,
-  and each pair becomes a `split` extent.
+  and each pair a `dispatch()` jumps through becomes a `split` extent, whose words are code. Other
+  pairs (pointers to data, frequencies) stay `bytes`.
+- An object with executed code between its cells (a player's voice blocks, indexed by the block's
+  length) gives only its touched bytes outside instructions, as `observed` does below.
 - The rest of each object becomes `bytes` rows of its tables' stride where they share one, else
   rows of one byte.
 

@@ -310,17 +310,30 @@ def test_a_layout_without_code_ranges_works_them_out_itself():
 
 
 def test_presentation_extents_split_words_and_keep_record_strides():
-    """A low and a high array of one value are one split extent; a table of records is rows of
-    its stride; a table read by sites of two strides is rows of one byte."""
-    lay, lb = layout_of(S.PARALLEL)
-    assert lay.extents() == [
-        {"start": lb["alo"], "end": lb["ahi"], "stride": 1, "kind": "split", "high": lb["ahi"]}
-    ]
+    """The low and high arrays a jump goes through are one split extent, those of pointers to
+    data bytes; a table of records is rows of its stride."""
+    lay, lb = layout_of(S.DISPATCH)
+    [jump] = [e for e in lay.extents() if e["kind"] == "split"]
+    assert (jump["start"], jump["end"], jump["high"]) == (lb["lo"], lb["hi"], lb["hi"])
     lay, lb = layout_of(S.POINTERS)
     assert lay.splits() == [(lb["lo"], lb["hi"], 2)]
+    assert {e["kind"] for e in lay.extents()} == {"bytes"}
+    assert {lb["lo"], lb["hi"]} <= {a for e in lay.extents() for a in range(e["start"], e["end"])}
     lay, _ = layout_of(S.RECORDS)
     [rec] = lay.extents()
     assert rec["kind"] == "bytes" and rec["stride"] == 7 and rec["end"] - rec["start"] == 21
+
+
+def test_presentation_extents_leave_the_code_between_a_tables_cells():
+    """A counter in each voice block is one table of the blocks' length, over their code: only
+    the counters are presented as data, not the code between them, run or not."""
+    lay, lb = layout_of(S.THREADED)
+    o = object_at(lay, lb["c0"])
+    assert o["start"] < lb["u1"] < lb["u2"] < o["end"]
+    cells = [(e["start"], e["end"]) for e in lay.extents()]
+    assert [c for c in cells if c[0] != lb["cnt"]] == [
+        (lb[c], lb[c] + 1) for c in ("c0", "c1", "c2")
+    ]
 
 
 def test_a_table_written_through_one_index_and_read_through_a_related_one_is_one_object():
