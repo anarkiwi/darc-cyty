@@ -57,15 +57,19 @@ The evidence bounds each table: its anchors, its sites' code index ranges and th
 certified runs take at its sites over every start state (value flow). What one run reached
 never bounds a table.
 
-- **Anchors.** Every table start is an anchor, and so is every `(zp),Y` or `(zp,X)` pointer's
-  base the facts give. A byte the code names only as an absolute operand is none: it may lie
+- **Anchors.** Every table start is an anchor, and so is every `(zp),Y` pointer's base the
+  facts give. A `(zp,X)` access has no base: its fact pairs hold the pointer's own address
+  and its value, which steps through the data. A byte the code names only as an absolute operand is none: it may lie
   inside a table.
 - **Objects.** A table holds each table starting at its start, and each starting inside the
   bytes its sites' value flow reaches before a cut (`joined`), but a table the code starts
   above its base, or an array of an index family whose starts no other table lies between
   that the flow does not read through into a further table, unless an array holding the table
   holds it too. Arrays of one family at different starts
-  are never one object. A table it does not hold ends the bytes it reaches, so an object's
+  are never one object. The certified stores of a table write its own bytes, so neither holds
+  of a table they reach across where theirs are records of a stride above one (the other is a
+  view of some of the records), or where the code starts the other above its base (a view of
+  later entries). A read across either stays an overrun, which reads the same bytes. A table it does not hold ends the bytes it reaches, so an object's
   tables are consecutive and every record field lies in one object.
 - **Own end.** An object ends at the earliest of: the next object's start or a pointer's base
   (`anchor`); a volatile byte, the stack page or the end of memory; an executed byte
@@ -78,7 +82,12 @@ never bounds a table.
   family. Within a family, bases a stride or less apart, or whose index values are disjoint,
   are one array (fields, next-entry views, offset views). The arrays of a family of one-byte
   stride share one index domain: as many entries as the shortest of the members' own extents
-  and the gap between consecutive arrays' bases no other table starts between. A table ends
+  another thing ends (an anchor, an executed, written or volatile byte) and the gap between
+  consecutive arrays' bases no other table starts between. An end a member's own sites'
+  indexes give (`range`, `flow`) says how far those sites go, not where the family's arrays
+  end, so it bounds no other member. A member the certified runs index past the domain holds
+  those entries too, up to the shortest own extent a site of the family overruns: an index no
+  site takes past an array's end is an entry's. A table ends
   one domain past its start where that comes before its own end (`parallel`). This
   requires distinct array starts and a shared domain that includes the start of every
   member view. Otherwise the family supplies no upper bound.
@@ -94,7 +103,10 @@ checks it (`contradicted`). These bounds are song data: they set extents and the
 song-specific sizes, never its code, whose clamps come from the code ranges alone.
 
 A loop-bounded site sweeping every byte of its range across another table's start is a block
-operation over the tables it covers, not an overrun: it belongs to no table.
+operation over the tables it covers, not an overrun: it belongs to no table. A site is
+loop-bounded where cloudchaymber's `inductions` bounds its index from immediates, or where its
+index is a counter stepped from its own value over exactly the values of its code index range,
+whatever computes the first (`LDA #0`, `TAX`).
 
 ## Index ranges
 

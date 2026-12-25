@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import programs as S
-from certified import inputs, layout_of, object_at, only
+from certified import IO, assemble, certify, inputs, layout_of, names, object_at, only
 from darc_cyty import extents
 
 
@@ -34,6 +34,17 @@ def test_parallel_arrays_end_at_the_next_and_share_its_domain():
     assert lay.counts()["overruns"] == 2 and lay.counts()["entries_data"] == 2
     _, rng, _ = only(lay.families())
     assert rng == {lb["alo"]: (0, 3), lb["ahi"]: (0, 3)}
+
+
+@pytest.mark.parametrize("gap", ["LDA gap,Y", "LDA gap"])
+def test_an_array_read_over_fewer_entries_bounds_no_wider_one_of_its_family(gap):
+    """An array its guard reads over three entries, whether a table follows it or not, ends no
+    array of its index family the runs index over four: no site overruns, so the last entry
+    each stores is its own."""
+    lay, lb = layout_of(S.UNEVEN.replace("LDA gap,Y", gap))
+    got = {n: object_at(lay, lb[n])["end"] - lb[n] for n in ("level", "wave", "out")}
+    assert got == {"level": 3, "wave": 4, "out": 4}
+    assert not lay.overruns()
 
 
 def test_bases_over_disjoint_index_values_are_offset_views_of_one_array():
@@ -69,6 +80,25 @@ def test_a_loop_sweeping_across_a_table_is_a_block_operation():
     ]
 
 
+@pytest.mark.parametrize("zero", ["LDA #0\n        TAX", "LDA cnt\n        AND #0\n        TAX"])
+def test_a_loop_from_a_computed_first_index_is_a_block_operation(zero):
+    """A clearing loop whose counter starts from a transferred or masked zero sweeps the table
+    after its buffer as one starting from an immediate does: every store is made, no overrun."""
+    lay, lb = layout_of(S.SWEEP.replace("LDX #0\n        LDA #0", zero))
+    assert lay.block == {(lb["clr"], True)} and not lay.overruns()
+    assert object_at(lay, lb["tab"])["end"] == lb["tab"] + 3
+
+
+def test_a_sweep_the_code_does_not_bound_is_no_block_operation():
+    """A counter the code lets past the values the runs take proves no sweep: its store stays
+    its buffer's."""
+    src = S.SWEEP.replace("CPX #6", "CPX top").replace(
+        "cnt:    !byte 0", "cnt: !byte 0\ntop: !byte 6"
+    )
+    lay, _ = layout_of(src)
+    assert not lay.block
+
+
 def test_kinds_name_a_word_half_or_a_role():
     """A device register's kind is its word half by name, else a control value; address,
     index and code tags are their own."""
@@ -84,6 +114,21 @@ def test_tables_no_access_overruns_have_no_overrun_sites(src):
     """Where nothing overruns, the layout reports no overrun and no unenforced site."""
     lay, _ = layout_of(src)
     assert lay.json()["counts"]["overruns"] == 0
+
+
+def test_a_pointer_x_selects_ends_no_table_at_the_pointers():
+    """``(zp,X)``'s fact pairs give the pointer's own address and its value: the pointers are
+    one table play steps, no anchor inside it, and the targets are the values."""
+    img, lb = assemble(S.POINTERS_X)
+    img = bytearray(img)
+    img[0xF0:0xF6] = 0, 0x20, 0, 0x21, 0, 0x22
+    img = bytes(img)
+    lay = extents.layout(certify(img, lb), [img], [lb["play"]], [IO], names)
+    o = object_at(lay, 0xF0)
+    assert o["end"] > 0xF4 and not lay.overruns()
+    [p] = [p for p in lay.pointers() if p["pc"] == lb["rd"]]
+    assert p["pointer"] == list(range(0xF0, 0xF6)) and p["index"] == [0, 0]
+    assert p["targets"] == [h << 8 | n for h in (0x20, 0x21, 0x22) for n in range(1, 5)]
 
 
 def test_an_array_play_stores_is_a_variable_entry_of_the_array_before_it():
@@ -213,6 +258,25 @@ def test_a_table_the_code_starts_splits_a_neighbour_read_across_it():
     )
     [r] = lay.overruns()
     assert (r.pc, r.past, r.reach) == (lb["rd"], [lb["next"] + 1], lb["next"] + 2)
+
+
+def test_records_their_stores_step_across_hold_the_views_of_one_record():
+    """Records a routine's stores step over are one object, the second and third record's own
+    parallel views held in it: no store overruns the first record."""
+    lay, lb = layout_of(S.RECORD_VIEWS)
+    o = object_at(lay, lb["recs"])
+    assert o["end"] == lb["end"] and not lay.overruns()
+    assert lay.of_site[lb["v1"], False] == lay.of_site[lb["v2"], False] == lay.objects.index(o)
+
+
+def test_an_array_holds_the_view_of_its_later_entries_its_stores_reach():
+    """The later entries of an array, stored from a base far below them, are the array's where
+    its own stores write them: each array keeps its three entries."""
+    lay, lb = layout_of(S.OFFSET_VIEW)
+    lo, hi = object_at(lay, lb["lo"]), object_at(lay, lb["hi"])
+    assert (lo["end"], hi["end"]) == (lb["hi"], lb["end"])
+    assert lay.of_site[lb["va"], True] == lay.objects.index(lo)
+    assert not lay.overruns()
 
 
 def test_an_index_the_song_loads_is_bounded_by_the_indexes_the_runs_take():

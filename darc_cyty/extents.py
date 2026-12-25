@@ -42,6 +42,8 @@ KINDS = {"alo": "lo", "ahi": "hi", "index": "index", "opcode": "opcode", "branch
 #: base, an index family's domain, the code's index ranges, the value flow, an executed byte,
 #: another table's stored byte, a volatile byte.
 PROOFS = ("anchor", "parallel", "range", "flow", "executed", "written", "volatile", "none")
+#: The proof kinds an end takes from the indexes of its own sites.
+SITE_ENDS = ("range", "flow")
 #: The proof kinds of an extent's start: the lowest base, the code's least index above it, past
 #: executed bytes, past the bytes a lower table claims.
 BEGINS = ("base", "range", "executed", "claimed")
@@ -289,17 +291,28 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             self.bybase[s["base"]].append(k)
 
     def _tables(self):
-        """``tables`` of the sites; ``block`` the loop-bounded dense sweeps across another
-        table's start, grouped apart."""
+        """``tables`` of the sites; ``block`` the loop-bounded (``loops`` or :meth:`_swept`)
+        dense sweeps across another table's start, grouped apart."""
         self.block = set()
         self._group()
-        for k in self.loops:
-            if k in self.site:
-                at = sorted(self.tables[self.owner[k]].at[k])
-                if at[-1] - at[0] + 1 == len(at) and any(at[0] < s <= at[-1] for s in self.starts):
+        for k in self.site:
+            at = sorted(self.tables[self.owner[k]].at[k])
+            dense = at[-1] - at[0] + 1 == len(at)
+            if dense and any(at[0] < s <= at[-1] for s in self.starts):
+                if k in self.loops or self._swept(k):
                     self.block.add(k)
         if self.block:
             self._group()
+
+    def _swept(self, k):
+        """Whether site ``k``'s index is a counter one of its definitions steps from its own
+        value, over exactly the values the code bounds it to: a loop whatever computes its
+        first value."""
+        P, v = self.P, self.values(k)
+        if len(v) == 256 or set(v) != self.site[k]["ix"]:
+            return False
+        steps = {d: P.defs[d] for d in P.index_defs(k[0])}
+        return any(pc in P.insn and d in P.reach(pc, reg) for d, (pc, reg) in steps.items())
 
     def _group(self):
         """``tables`` of the sites but block operations, by start: bases a field apart within
@@ -482,7 +495,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 for (a, x), (b, y) in zip(zip(starts, roots), zip(starts[1:], roots[1:]))
                 if not any(a < s < b for s in others) and b > a and y > x
             ]
-            self.fams.append({"starts": starts, "tables": tabs, "gap": min(gaps, default=None)})
+            self.fams.append(
+                {"starts": starts, "tables": tabs, "sites": ks, "gap": min(gaps, default=None)}
+            )
             for i, ts in enumerate(tabs):
                 for j in ts:
                     self.partner[j] |= {x for o, us in enumerate(tabs) if o != i for x in us} - {j}
@@ -568,7 +583,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         out.append((0x100, "volatile", "$0100 is the stack page"))
         out.append((0x10000, "range", "the end of memory"))
         for (pc, _, _), pairs in P.bases.items():
-            if pc in P.insn and P.insn[pc][0]["mode"] in ("indy", "indx"):
+            if pc in P.insn and P.insn[pc][0]["mode"] == "indy":
                 out += [(b, "anchor", f"{label(pc, False)} points at ${b:04X}") for b, _ in pairs]
         written = collections.defaultdict(set)
         for j, t in enumerate(self.tables):
@@ -583,8 +598,10 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         start, or inside the bytes its sites' value flow reaches before a cut (but, unless an
         array of its own holds it, a table the code starts above its base, or an array of an
         index family whose starts nothing lies between that the flow does not read through
-        into a further table), unless the two share an index family as other arrays; a table
-        it does not hold cuts the bytes it reaches, so an object's tables are consecutive."""
+        into a further table), unless the two share an index family as other arrays. Its stores
+        make a table they reach across a view of it where its records are wider than a byte or
+        the code starts the other above its base: neither exception splits those. A table it
+        does not hold cuts the bytes it reaches, so an object's tables are consecutive."""
         n = len(self.tables)
         uf = UnionFind()
         members = {j: {j} for j in range(n)}
@@ -605,13 +622,26 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             reach = min([reach] + [c for c, _, _ in cuts if c > t.start])
             if t.stride == 1:
                 reach = next((a for a in range(t.start + 1, reach) if a in self.P.fixed), reach)
+            wrote = max(
+                (self.site[k]["base"] + self.values(k, flow=True)[-1] for k in t.sites if k[1]),
+                default=0,
+            )
+            views = {
+                u
+                for u, tu in enumerate(self.tables)
+                if t.start < tu.start <= wrote and (t.stride > 1 or tu.begin["kind"] == "range")
+            }
             reach = min(
                 [reach]
-                + [self.tables[i].start for i in self.partner[j] if self.tables[i].start > t.start]
+                + [
+                    self.tables[i].start
+                    for i in self.partner[j] - views
+                    if self.tables[i].start > t.start
+                ]
             )
             anchored = (
                 clean | {u for u, tu in enumerate(self.tables) if tu.begin["kind"] == "range"}
-            ) - self.same[j]
+            ) - (self.same[j] | views)
             if not any(k[1] for k in t.sites):
                 reach = min([reach] + [a for a, w in written.items() if t.start < a and w - {j}])
             for u in sorted(range(n), key=lambda u: self.tables[u].start):
@@ -622,8 +652,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 if a == b or not (same or inside):
                     continue
                 held = any(tu.start < x.start < reach for x in self.tables)
-                if (inside and u in anchored and not (u in clean and held)) or any(
-                    x in self.partner[y] for x in members[a] for y in members[b]
+                if (inside and u in anchored and not (u in clean and held)) or (
+                    u not in views
+                    and any(x in self.partner[y] for x in members[a] for y in members[b])
                 ):
                     if inside:
                         reach = tu.start
@@ -715,6 +746,31 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             else:
                 yield ms, (end, proof)
 
+    def _domain(self, fam, own, dom):
+        """Give ``dom`` ``{table: (end, entries)}`` the domain of index family ``fam``'s arrays:
+        the least of the gap between consecutive arrays and the members' extents ``own`` another
+        thing ends. An end its sites' own indexes give (:data:`SITE_ENDS`) bounds those sites
+        only. A table holds the entries its runs index past that, up to the least extent one of
+        the family's sites overruns: none shows those indexes to be past the arrays."""
+        arrays = [(s, j) for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
+        lens = [own[j][0] - s for s, j in arrays if own[j][1]["kind"] not in SITE_ENDS]
+        lens += [fam["gap"]] if fam["gap"] else []
+        n = min(lens, default=None)
+        if n is None or any(self.tables[j].start >= s + n for s, j in arrays):
+            return
+        sites = set(fam["sites"])
+        top = {k: self.site[k]["base"] + self.values(k, flow=True)[-1] + 1 for k in self.owner}
+        past = [
+            own[j][0] - s
+            for s, j in arrays
+            if any(top[k] > own[j][0] for k in sites.intersection(self.tables[j].sites))
+        ]
+        for s, j in arrays:
+            took = max(top[k] for k in self.tables[j].sites) - s
+            m = max(n, min([took, *past]))
+            if j not in dom or s + m > dom[j][0]:
+                dom[j] = (s + m, m)
+
     def _objects(self):
         """``objects``: the groups of tables (:meth:`_merge`) in address order, each ending at
         the last of its tables' ends: its own (:meth:`_own_end`), or earlier where an index
@@ -728,18 +784,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         for fam in self.fams:
             if any(self.tables[j].stride > 1 for ts in fam["tables"] for j in ts):
                 continue
-            lens = [own[j][0] - s for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
-            n = min(lens + ([fam["gap"]] if fam["gap"] else []))
-            if any(
-                self.tables[j].start >= s + n
-                for s, ts in zip(fam["starts"], fam["tables"])
-                for j in ts
-            ):
-                continue
-            for s, ts in zip(fam["starts"], fam["tables"]):
-                for j in ts:
-                    if j not in dom or s + n > dom[j][0]:
-                        dom[j] = (s + n, n)
+            self._domain(fam, own, dom)
         self.objects = []
         for ms in groups:
             for j in ms:
@@ -919,12 +964,15 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
     def pointers(self):
         """``[{pc, store, pointer, targets, index}]`` of each ``(zp),Y`` or ``(zp,X)`` access:
         the bytes its pointer is read from, the pointer values its certified runs take and
-        the least and greatest index added to them."""
+        the least and greatest index added to them (none to a ``(zp,X)`` pointer, whose fact
+        pairs are its own address and value)."""
         out = []
         for (pc, store, i), pairs in sorted(self.P.bases.items()):
             forms = self.P.insn.get(pc)
             if not forms or forms[0]["mode"] not in ("indx", "indy") or not pairs:
                 continue
+            if forms[0]["mode"] == "indx":
+                pairs = {(p, 0) for _, p in pairs}
             slots = self.P.slots.get(pc, [])
             held = sorted({a for j, s, at in slots if not s and j < i for a in at})
             ix = sorted({x for _, x in pairs})

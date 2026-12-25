@@ -308,6 +308,65 @@ tab:    !byte 1,2,3,4
 pad:    !byte 9,9,9,9
 end:
 """
+#: Three records of four bytes one routine steps, the second and third read by views of their own.
+RECORD_VIEWS = """
+play:   LDX cnt
+wr:     INC recs,X
+        LDA recs+3,X
+        ADC #1
+        STA recs+3,X
+        LDY row
+v1:     LDA recs+4,Y
+        STA $C000
+v2:     LDA recs+8,Y
+        STA $C001
+        INY
+        CPY #4
+        BNE same
+        LDY #0
+same:   STY row
+        TXA
+        CLC
+        ADC #4
+        CMP #12
+        BNE keep
+        LDA #0
+keep:   STA cnt
+        RTS
+cnt:    !byte 0
+row:    !byte 0
+recs:   !fill 12, 1
+end:
+"""
+#: Two three-entry arrays the song's index stores; the last two entries of each are also stored
+#: from a base the code indexes by 126 and 127.
+OFFSET_VIEW = """
+play:   LDY cnt
+        LDX seq,Y
+wa:     STA lo,X
+wb:     STA hi,X
+        LDX #126
+va:     STA lo-125,X
+vb:     STA hi-125,X
+        INX
+        BPL va
+        LDX seq,Y
+        LDA lo,X
+        STA $C000
+        LDA hi,X
+        STA $C001
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+seq:    !byte 0,1,2
+lo:     !byte 0,0,0
+hi:     !byte 0,0,0
+end:
+"""
 #: Records of three bytes, two fields read, the last record cut by the next table.
 RECORD = """
 init:   LDA #0
@@ -543,6 +602,31 @@ d1:     !byte 8
 end:
 """
 
+#: Three pointers play steps and reads through (zp,X), X choosing the pointer.
+POINTERS_X = """
+play:   LDX cnt
+wr:     INC $F0,X
+rd:     LDA ($F0,X)
+        STA $C010
+        INX
+        INX
+        CPX #6
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        LDA $F0
+        AND #3
+        STA $F0
+        LDA $F2
+        AND #3
+        STA $F2
+        LDA $F4
+        AND #3
+        STA $F4
+        RTS
+cnt:    !byte 0
+end:
+"""
 #: Play steps a field of three records seven bytes apart through one routine called with each
 #: record's offset in ``X``: one access reaching one address per record.
 RECORDS = """
@@ -810,4 +894,35 @@ rec:    LDA tab,X
 tab:    !byte 0,1,2
 pad:    RTS
 other:  !byte 0,1,2,3,4
+"""
+
+#: Arrays one counter indexes to 3: one read only below 3, two stored and read over all four
+#: entries, the last entry of the last sent on its own.
+UNEVEN = """
+play:   LDX cnt
+        CPX #3
+        BCS wide
+low:    LDA level,X
+        STA $C010
+wide:   INC wave,X
+        LDA wave,X
+        STA $C000
+wr:     STA out,X
+        LDA out+3
+        STA $C001
+        INX
+        CPX #4
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        LDY #0
+        LDA gap,Y
+        STA $C011
+        RTS
+cnt:    !byte 0
+level:  !byte 1,2,3
+gap:    !byte 9
+wave:   !byte 0,0,0,0
+out:    !byte 0,0,0,0
+end:
 """
