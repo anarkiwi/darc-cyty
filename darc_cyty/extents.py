@@ -598,8 +598,10 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         start, or inside the bytes its sites' value flow reaches before a cut (but, unless an
         array of its own holds it, a table the code starts above its base, or an array of an
         index family whose starts nothing lies between that the flow does not read through
-        into a further table), unless the two share an index family as other arrays; a table
-        it does not hold cuts the bytes it reaches, so an object's tables are consecutive."""
+        into a further table), unless the two share an index family as other arrays. Its stores
+        make a table they reach across a view of it where its records are wider than a byte or
+        the code starts the other above its base: neither exception splits those. A table it
+        does not hold cuts the bytes it reaches, so an object's tables are consecutive."""
         n = len(self.tables)
         uf = UnionFind()
         members = {j: {j} for j in range(n)}
@@ -620,13 +622,26 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             reach = min([reach] + [c for c, _, _ in cuts if c > t.start])
             if t.stride == 1:
                 reach = next((a for a in range(t.start + 1, reach) if a in self.P.fixed), reach)
+            wrote = max(
+                (self.site[k]["base"] + self.values(k, flow=True)[-1] for k in t.sites if k[1]),
+                default=0,
+            )
+            views = {
+                u
+                for u, tu in enumerate(self.tables)
+                if t.start < tu.start <= wrote and (t.stride > 1 or tu.begin["kind"] == "range")
+            }
             reach = min(
                 [reach]
-                + [self.tables[i].start for i in self.partner[j] if self.tables[i].start > t.start]
+                + [
+                    self.tables[i].start
+                    for i in self.partner[j] - views
+                    if self.tables[i].start > t.start
+                ]
             )
             anchored = (
                 clean | {u for u, tu in enumerate(self.tables) if tu.begin["kind"] == "range"}
-            ) - self.same[j]
+            ) - (self.same[j] | views)
             if not any(k[1] for k in t.sites):
                 reach = min([reach] + [a for a, w in written.items() if t.start < a and w - {j}])
             for u in sorted(range(n), key=lambda u: self.tables[u].start):
@@ -637,8 +652,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 if a == b or not (same or inside):
                     continue
                 held = any(tu.start < x.start < reach for x in self.tables)
-                if (inside and u in anchored and not (u in clean and held)) or any(
-                    x in self.partner[y] for x in members[a] for y in members[b]
+                if (inside and u in anchored and not (u in clean and held)) or (
+                    u not in views
+                    and any(x in self.partner[y] for x in members[a] for y in members[b])
                 ):
                     if inside:
                         reach = tu.start
