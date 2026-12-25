@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import programs as S
-from certified import inputs, layout_of, object_at, only
+from certified import IO, assemble, certify, inputs, layout_of, names, object_at, only
 from darc_cyty import extents
 
 
@@ -84,6 +84,21 @@ def test_tables_no_access_overruns_have_no_overrun_sites(src):
     """Where nothing overruns, the layout reports no overrun and no unenforced site."""
     lay, _ = layout_of(src)
     assert lay.json()["counts"]["overruns"] == 0
+
+
+def test_a_pointer_x_selects_ends_no_table_at_the_pointers():
+    """``(zp,X)``'s fact pairs give the pointer's own address and its value: the pointers are
+    one table play steps, no anchor inside it, and the targets are the values."""
+    img, lb = assemble(S.POINTERS_X)
+    img = bytearray(img)
+    img[0xF0:0xF6] = 0, 0x20, 0, 0x21, 0, 0x22
+    img = bytes(img)
+    lay = extents.layout(certify(img, lb), [img], [lb["play"]], [IO], names)
+    o = object_at(lay, 0xF0)
+    assert o["end"] > 0xF4 and not lay.overruns()
+    [p] = [p for p in lay.pointers() if p["pc"] == lb["rd"]]
+    assert p["pointer"] == list(range(0xF0, 0xF6)) and p["index"] == [0, 0]
+    assert p["targets"] == [h << 8 | n for h in (0x20, 0x21, 0x22) for n in range(1, 5)]
 
 
 def test_an_array_play_stores_is_a_variable_entry_of_the_array_before_it():

@@ -33,7 +33,7 @@ its module (`from darc_cyty.because import because`).
   access fact that takes it instead, as `store` or `load`.
 - `end` is the proof of the object's end (`Layout` objects' `proof`). Its `by` depends on the
   kind:
-  - `anchor`: the sites of the table that starts there, or the `(zp),Y` / `(zp,X)` loads
+  - `anchor`: the sites of the table that starts there, or the `(zp),Y` loads
     whose pointer base it is (`base`);
   - `executed`: the executed instruction whose bytes hold the end (`fetch`);
   - `written`: the indexed stores of another table that write it;
