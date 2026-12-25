@@ -308,6 +308,65 @@ tab:    !byte 1,2,3,4
 pad:    !byte 9,9,9,9
 end:
 """
+#: Three records of four bytes one routine steps, the second and third read by views of their own.
+RECORD_VIEWS = """
+play:   LDX cnt
+wr:     INC recs,X
+        LDA recs+3,X
+        ADC #1
+        STA recs+3,X
+        LDY row
+v1:     LDA recs+4,Y
+        STA $C000
+v2:     LDA recs+8,Y
+        STA $C001
+        INY
+        CPY #4
+        BNE same
+        LDY #0
+same:   STY row
+        TXA
+        CLC
+        ADC #4
+        CMP #12
+        BNE keep
+        LDA #0
+keep:   STA cnt
+        RTS
+cnt:    !byte 0
+row:    !byte 0
+recs:   !fill 12, 1
+end:
+"""
+#: Two three-entry arrays the song's index stores; the last two entries of each are also stored
+#: from a base the code indexes by 126 and 127.
+OFFSET_VIEW = """
+play:   LDY cnt
+        LDX seq,Y
+wa:     STA lo,X
+wb:     STA hi,X
+        LDX #126
+va:     STA lo-125,X
+vb:     STA hi-125,X
+        INX
+        BPL va
+        LDX seq,Y
+        LDA lo,X
+        STA $C000
+        LDA hi,X
+        STA $C001
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+seq:    !byte 0,1,2
+lo:     !byte 0,0,0
+hi:     !byte 0,0,0
+end:
+"""
 #: Records of three bytes, two fields read, the last record cut by the next table.
 RECORD = """
 init:   LDA #0

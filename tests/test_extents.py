@@ -215,6 +215,25 @@ def test_a_table_the_code_starts_splits_a_neighbour_read_across_it():
     assert (r.pc, r.past, r.reach) == (lb["rd"], [lb["next"] + 1], lb["next"] + 2)
 
 
+def test_records_their_stores_step_across_hold_the_views_of_one_record():
+    """Records a routine's stores step over are one object, the second and third record's own
+    parallel views held in it: no store overruns the first record."""
+    lay, lb = layout_of(S.RECORD_VIEWS)
+    o = object_at(lay, lb["recs"])
+    assert o["end"] == lb["end"] and not lay.overruns()
+    assert lay.of_site[lb["v1"], False] == lay.of_site[lb["v2"], False] == lay.objects.index(o)
+
+
+def test_an_array_holds_the_view_of_its_later_entries_its_stores_reach():
+    """The later entries of an array, stored from a base far below them, are the array's where
+    its own stores write them: each array keeps its three entries."""
+    lay, lb = layout_of(S.OFFSET_VIEW)
+    lo, hi = object_at(lay, lb["lo"]), object_at(lay, lb["hi"])
+    assert (lo["end"], hi["end"]) == (lb["hi"], lb["end"])
+    assert lay.of_site[lb["va"], True] == lay.objects.index(lo)
+    assert not lay.overruns()
+
+
 def test_an_index_the_song_loads_is_bounded_by_the_indexes_the_runs_take():
     """An index loaded from the song's sequence, every byte to the code, takes at the table read
     the indexes the certified runs take there: they end its table (``flow``). The sequence's
