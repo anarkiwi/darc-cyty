@@ -67,10 +67,15 @@ never bounds a table.
   that the flow does not read through into a further table, unless an array holding the table
   holds it too. Arrays of one family at different starts
   are never one object. The certified stores of a table write its own bytes, so neither holds
-  of a table they reach across where theirs are records of a stride above one (the other is a
-  view of some of the records), or where the code starts the other above its base (a view of
-  later entries). A read across either stays an overrun, which reads the same bytes. A table it does not hold ends the bytes it reaches, so an object's
+  of a table they reach across where theirs are records of a stride above one or *interleaved
+  fields* (the other is a view of some of the records), or where the code starts the other above
+  its base (a view of later entries). A read across either stays an overrun, which reads the same bytes. A table it does not hold ends the bytes it reaches, so an object's
   tables are consecutive and every record field lies in one object.
+- **Interleaved fields.** Arrays of an index family of one-byte stride are fields of wider
+  records where the code takes their one index past the second's base but never to two values as
+  far apart as the bases, so neither reaches a byte of the other: `lo,Y` and `hi,Y`, four bytes
+  apart, over a record offset masked to a multiple of eight plus a voice below four. Only the code's
+  index range proves it, never the runs'.
 - **Own end.** An object ends at the earliest of: the next object's start or a pointer's base
   (`anchor`); a volatile byte, the stack page or the end of memory; an executed byte
   (`executed`) or, where its sites store none, a byte another table's indexed store writes
