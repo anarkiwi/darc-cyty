@@ -94,7 +94,10 @@ checks it (`contradicted`). These bounds are song data: they set extents and the
 song-specific sizes, never its code, whose clamps come from the code ranges alone.
 
 A loop-bounded site sweeping every byte of its range across another table's start is a block
-operation over the tables it covers, not an overrun: it belongs to no table.
+operation over the tables it covers, not an overrun: it belongs to no table. A site is
+loop-bounded where cloudchaymber's `inductions` bounds its index from immediates, or where its
+index is a counter stepped from its own value over exactly the values of its code index range,
+whatever computes the first (`LDA #0`, `TAX`).
 
 ## Index ranges
 
