@@ -269,6 +269,25 @@ def test_records_their_stores_step_across_hold_the_views_of_one_record():
     assert lay.of_site[lb["v1"], False] == lay.of_site[lb["v2"], False] == lay.objects.index(o)
 
 
+def test_interleaved_fields_hold_the_views_of_their_later_records():
+    """Two fields one index stores, a record and a voice in it, are records though the voice
+    steps by one: the low field does not end at the high one, nor either at a later record's
+    own view, so every store is made in the object."""
+    lay, lb = layout_of(S.INTERLEAVED)
+    o = object_at(lay, lb["lo"])
+    assert o["end"] == lb["end"] and not lay.overruns()
+    sites = [(lb["wl"], True), (lb["wh"], True), (lb["v1"], False), (lb["v2"], False)]
+    assert {lay.of_site[k] for k in sites} == {lay.objects.index(o)}
+
+
+def test_an_index_that_may_land_on_the_next_array_makes_no_records():
+    """Where the code lets the index onto the next array's bytes, a store past the first array
+    proves no records: the arrays stay apart and the store overruns."""
+    lay, lb = layout_of(S.INTERLEAVED.replace("AND #$FC", "AND #$FE"))
+    assert object_at(lay, lb["lo"])["end"] == lb["hi"]
+    assert (lb["wl"], True) in {(r.pc, r.store) for r in lay.overruns()}
+
+
 def test_an_array_holds_the_view_of_its_later_entries_its_stores_reach():
     """The later entries of an array, stored from a base far below them, are the array's where
     its own stores write them: each array keeps its three entries."""

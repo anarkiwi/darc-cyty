@@ -338,6 +338,46 @@ row:    !byte 0
 recs:   !fill 12, 1
 end:
 """
+#: Three records of a low and a high field, two voices wide each, stored at the record the song
+#: masks to and the voice; the second record's fields are also read by the voice alone.
+INTERLEAVED = """
+play:   LDY cnt
+        LDA seq,Y
+        AND #$FC
+        STA rec
+        LDA voice
+        AND #1
+        TAX
+        ORA rec
+        TAY
+        LDA #1
+wl:     STA lo,Y
+wh:     STA hi,Y
+v1:     LDA lo+4,X
+        STA $C000
+v2:     LDA hi+4,X
+        STA $C001
+        TXA
+        EOR #1
+        AND #1
+        STA voice
+        BNE keep
+        LDX cnt
+        INX
+        CPX #3
+        BNE same
+        LDX #0
+same:   STX cnt
+keep:   RTS
+voice:  !byte 0
+rec:    !byte 0
+cnt:    !byte 0
+seq:    !byte 0,4,8
+lo:     !byte 0,0
+hi:     !byte 0,0
+        !fill 8, 0
+end:
+"""
 #: Two three-entry arrays the song's index stores; the last two entries of each are also stored
 #: from a base the code indexes by 126 and 127.
 OFFSET_VIEW = """

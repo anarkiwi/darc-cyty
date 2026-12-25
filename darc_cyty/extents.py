@@ -593,6 +593,26 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                         written[a].add(j)
         return sorted(out), written
 
+    def _interleaved(self):
+        """The one-byte-stride tables of an index family whose shared index the code takes past
+        another's base but never onto a byte that other indexes: fields of records wider than a
+        byte, whatever index picks the byte inside a field."""
+        out = set()
+        for _, _, ks in self.families():
+            vals = {k: self.values(k) for k in ks}
+            ks = [k for k in ks if len(vals[k]) < 256 and self.tables[self.owner[k]].stride == 1]
+            for k in ks:
+                for q in ks:
+                    d = self.site[q]["base"] - self.site[k]["base"]
+                    v = vals[k]
+                    if (
+                        v[0] < d <= v[-1]
+                        and v == vals[q]
+                        and not {x + d for x in v}.intersection(v)
+                    ):
+                        out |= {self.owner[k], self.owner[q]}
+        return out
+
     def _merge(self, cuts, written):
         """``groups``: the tables of each object, a table holding each table starting at its
         start, or inside the bytes its sites' value flow reaches before a cut (but, unless an
@@ -607,6 +627,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         members = {j: {j} for j in range(n)}
 
         self.joined = {}
+        records = self._interleaved()
         clean = set()
         for fam in self.fams:
             if fam["gap"]:
@@ -629,7 +650,8 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             views = {
                 u
                 for u, tu in enumerate(self.tables)
-                if t.start < tu.start <= wrote and (t.stride > 1 or tu.begin["kind"] == "range")
+                if t.start < tu.start <= wrote
+                and (t.stride > 1 or j in records or tu.begin["kind"] == "range")
             }
             reach = min(
                 [reach]
