@@ -299,8 +299,19 @@ def cells(lay, candidates=None):
                 why[a] = kind
     scalars, structs, why = classify(candidates, [one for _, one in found], why)
     loaded = {a for (_, store), at in P.f.accesses.items() if not store for a in at}
-    loaded |= P.code
+    loaded |= P.code | _pointers(P)
     return _decided(Cells(scalars, structs, why), found, _views(lay, acc), acc, loaded)
+
+
+def _pointers(P):
+    """The pointer bytes the ``JMP (ind)`` the runs execute read, which are no data access of
+    the facts, at each operand the runs fetch."""
+    out = set()
+    for pc, forms in P.insn.items():
+        if any(v["mode"] == "ind" for v in forms):
+            lows, highs = ((P.f.fetches or {}).get(a, {P.mem[a]}) for a in (pc + 1, pc + 2))
+            out |= {h << 8 | x for h in highs for lo in lows for x in (lo, (lo + 1) & 0xFF)}
+    return out
 
 
 def _decided(got, found, views, acc, loaded):  # pylint: disable=too-many-arguments

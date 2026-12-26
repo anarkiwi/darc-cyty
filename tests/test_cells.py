@@ -77,6 +77,13 @@ def test_a_patched_operand_fetched_as_code_is_read():
     assert lb["op"] + 1 in got.at and lb["op"] + 1 not in got.unread
 
 
+def test_a_pointer_only_jumped_through_is_read():
+    """A ``JMP (ind)`` reads the pointer bytes play stores: cells, never unread."""
+    lay, lb = layout_of(S.VECTOR)
+    got = C.cells(lay)
+    assert {lb["vec"], lb["vec"] + 1} <= got.at.keys() and not got.unread
+
+
 def test_a_patched_operand_of_each_voice_copy_is_one_field():
     """Per-voice copies of a routine, each counting its own patched operand down in a run of
     two instructions: the operands are one field over three records."""

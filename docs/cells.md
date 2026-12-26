@@ -33,7 +33,7 @@ are one field, each copy's own.
 to a translation, less than their least gap between copies apart, are the fields of one struct of
 arrays (`Cells.structs`: the copies' origins and the fields' offsets). A family meeting a view byte
 or another struct's bytes is no field (`family`). `Cells.why` gives the reason a byte stays a byte
-(`WHY`). A cell no load reads, nor a view read sees, is `unread`: its stores may be dropped.
+(`WHY`). A cell no load or `JMP (ind)` reads, nor a view read sees, is `unread`: its stores may be dropped.
 
 ## Mirrors
 

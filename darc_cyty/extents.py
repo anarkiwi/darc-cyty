@@ -11,6 +11,8 @@ from bisect import bisect_left, insort
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from awhbitahl.facts import footprint, song_data
 from cloudchaymber import ranges
 from cloudchaymber.flow import memory, program, semantics
@@ -105,6 +107,21 @@ class Flow:
         self.tags = {n: set(ts) for n, ts in tags.items()}
 
 
+def executed_image(facts, images):
+    """The first of the start ``images`` with each instruction that image does not hold as run,
+    its byte none the ``fetches`` of ``facts`` have there, as the first image that does holds
+    it."""
+    mem = np.stack([np.frombuffer(bytes(m), np.uint8) for m in images])
+    out = mem[0].copy()
+    for pc in sorted(facts.executed & (facts.fetches or {}).keys()):
+        held = np.isin(mem[:, pc], list(facts.fetches[pc]))
+        if held.any() and not held[0]:
+            of = mem[held.argmax()]
+            at = np.arange(pc, pc + semantics.role(int(of[pc])).len) & 0xFFFF
+            out[at] = of[at]
+    return out.tobytes()
+
+
 class Program(program.Program):
     """The certified runs of ``facts`` as cloudchaymber's ``flow.program.Program`` (their
     forms, graph and reaching definitions), its stored and code bytes awhbitahl's footprint,
@@ -113,7 +130,7 @@ class Program(program.Program):
 
     def __init__(self, facts, images, entries, volatile=(), names=None):
         # pylint: disable=too-many-arguments,too-many-positional-arguments
-        mem = bytes(images[0])
+        mem = executed_image(facts, images)
         _, stored, code = footprint(facts, mem)
         flow = facts
         if facts.slots is None:
@@ -125,7 +142,8 @@ class Program(program.Program):
                 fetches=facts.fetches,
                 slots={},
             )
-        super().__init__(flow, images, entries, volatile, stored, code)
+        super().__init__(flow, [mem, *images[1:]], entries, volatile, stored, code)
+        self.memories[0] = bytes(images[0])
         self.f = facts
         self.bases = facts.bases or {}
         self.names = {}
@@ -223,7 +241,9 @@ class Overrun:  # pylint: disable=too-many-instance-attributes
 @dataclass
 class Table:  # pylint: disable=too-many-instance-attributes
     """Indexed sites whose bases lie a field apart within one stride: from ``start`` (``begin``
-    its proof) to ``end`` (``proof`` its proof), ``reach`` past the last byte the runs access."""
+    its proof) to ``end`` (``proof`` its proof), ``reach`` past the last byte the runs access,
+    ``stored`` past the last they store (:meth:`Layout._stored`), which no other evidence ends
+    the table below."""
 
     base: int
     stride: int
@@ -237,6 +257,7 @@ class Table:  # pylint: disable=too-many-instance-attributes
     begin: dict | None = None
     ftags: dict = field(default_factory=dict)
     fstored: dict = field(default_factory=dict)
+    stored: int = 0
 
 
 class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -340,9 +361,17 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                     fields=[b - g["bases"][0] for b in g["bases"]],
                     start=min(min(a) for a in at.values()),
                     reach=max(max(a) for a in at.values()) + 1,
+                    stored=self._stored(set().union(*(a for k, a in at.items() if k[1]))),
                 )
             )
         self._order()
+
+    def _stored(self, at):
+        """Past the last of the bytes ``at`` a table's stores write before a volatile or stack
+        byte, 0 where they write none."""
+        lo, hi = min(at, default=0), min(max(at, default=-1) + 1, 0x10000)
+        stop = next((a for a in range(lo, hi) if self.P.device(a) or self.P.stack(a)), hi)
+        return max((a for a in at if a < stop), default=-1) + 1
 
     def _order(self):
         """Sort the tables by start; ``starts`` and ``owner`` (each site's table)."""
@@ -459,9 +488,10 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
     def _families(self):
         """``fams``: per index family of arrays at two or more starts, its arrays' tables in
         start order and the shortest gap between the bases of consecutive arrays no other
-        table starts between (None: none), the entries each array holds; ``partner`` per
-        table the tables another array of one of its families holds, ``same`` those an array
-        holding it holds; ``spans`` the starts of the one-byte-stride families' arrays."""
+        table starts between and no store of the first crosses (None: none), the entries each
+        array holds; ``partner`` per table the tables another array of one of its families
+        holds, ``same`` those an array holding it holds; ``spans`` the starts of the
+        one-byte-stride families' arrays."""
         fams = [(self.arrays(rng, ks), ks) for _, rng, ks in self.families()]
         uf, items = UnionFind(), {}
 
@@ -492,8 +522,11 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             others = sorted(set(self.starts) - mine)
             gaps = [
                 y - x
-                for (a, x), (b, y) in zip(zip(starts, roots), zip(starts[1:], roots[1:]))
-                if not any(a < s < b for s in others) and b > a and y > x
+                for (a, x), (b, y), ts in zip(zip(starts, roots), zip(starts[1:], roots[1:]), tabs)
+                if not any(a < s < b for s in others)
+                and b > a
+                and y > x
+                and all(self.tables[j].stored <= y for j in ts)
             ]
             self.fams.append(
                 {"starts": starts, "tables": tabs, "sites": ks, "gap": min(gaps, default=None)}
@@ -593,66 +626,36 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                         written[a].add(j)
         return sorted(out), written
 
-    def _interleaved(self):
-        """The one-byte-stride tables of an index family whose shared index the code takes past
-        another's base but never onto a byte that other indexes: fields of records wider than a
-        byte, whatever index picks the byte inside a field."""
-        out = set()
-        for _, _, ks in self.families():
-            vals = {k: self.values(k) for k in ks}
-            ks = [k for k in ks if len(vals[k]) < 256 and self.tables[self.owner[k]].stride == 1]
-            for k in ks:
-                for q in ks:
-                    d = self.site[q]["base"] - self.site[k]["base"]
-                    v = vals[k]
-                    if (
-                        v[0] < d <= v[-1]
-                        and v == vals[q]
-                        and not {x + d for x in v}.intersection(v)
-                    ):
-                        out |= {self.owner[k], self.owner[q]}
-        return out
-
     def _merge(self, cuts, written):
         """``groups``: the tables of each object, a table holding each table starting at its
-        start, or inside the bytes its sites' value flow reaches before a cut (but, unless an
-        array of its own holds it, a table the code starts above its base, or an array of an
-        index family whose starts nothing lies between that the flow does not read through
-        into a further table), unless the two share an index family as other arrays. Its stores
-        make a table they reach across a view of it where its records are wider than a byte or
-        the code starts the other above its base: neither exception splits those. A table it
-        does not hold cuts the bytes it reaches, so an object's tables are consecutive."""
+        start, each inside the bytes its stores write, or each inside the bytes its sites'
+        value flow reaches before a cut (but, unless an array of its own holds it, a table the
+        code starts above its base, or an array of an index family whose starts nothing lies
+        between that the flow does not read through into a further table), unless the two share
+        an index family as other arrays. A table it does not hold cuts the bytes it reaches, so
+        an object's tables are consecutive."""
         n = len(self.tables)
         uf = UnionFind()
         members = {j: {j} for j in range(n)}
 
         self.joined = {}
-        records = self._interleaved()
         clean = set()
         for fam in self.fams:
             if fam["gap"]:
                 clean.update(j for ts in fam["tables"] for j in ts)
         for j in sorted(range(n), key=lambda j: self.tables[j].start):
             t = self.tables[j]
-            reach, why = t.start + 1, None
+            low = max(t.start + 1, t.stored)
+            reach, why = low, None
             for k in t.sites:
                 v = self.values(k, flow=True)
                 b = self.site[k]["base"]
                 if len(v) < 256 and b + v[-1] + 1 > reach:
                     reach, why = b + v[-1] + 1, k
-            reach = min([reach] + [c for c, _, _ in cuts if c > t.start])
+            reach = min([reach] + [c for c, _, _ in cuts if c >= low])
             if t.stride == 1:
-                reach = next((a for a in range(t.start + 1, reach) if a in self.P.fixed), reach)
-            wrote = max(
-                (self.site[k]["base"] + self.values(k, flow=True)[-1] for k in t.sites if k[1]),
-                default=0,
-            )
-            views = {
-                u
-                for u, tu in enumerate(self.tables)
-                if t.start < tu.start <= wrote
-                and (t.stride > 1 or j in records or tu.begin["kind"] == "range")
-            }
+                reach = next((a for a in range(low, reach) if a in self.P.fixed), reach)
+            views = {u for u, tu in enumerate(self.tables) if t.start < tu.start < t.stored}
             reach = min(
                 [reach]
                 + [
@@ -694,12 +697,12 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             key=lambda ms: self.tables[ms[0]].start,
         )
 
-    def _bound(self, s, st, sites, flow):
+    def _bound(self, s, st, sites, flow, low):
         """``(end, open)``: the end of the bytes ``sites`` of a table starting at ``s`` of
         ``st``-byte records reach by their code ranges (or with ``flow`` their value flow),
         whole records for ``st`` above one, from the sites the code bounds where any is
-        (records share their index); ``open`` where the code bounds some site's index on
-        neither side."""
+        (records share their index), and no less than ``low``; ``open`` where the code bounds
+        some site's index on neither side."""
         tops, bounded, open_ = [], [], False
         for k in sites:
             b, v = self.site[k]["base"], self.values(k, flow)
@@ -708,34 +711,35 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             if len(v) < 256:
                 bounded.append(b + v[-1])
         if st == 1:
-            return min(max(tops) + 1, 0x10000), open_
-        r = (max(bounded or tops) - s) // st
+            return min(max(*tops, low - 1) + 1, 0x10000), open_
+        r = (max(*(bounded or tops), low - 1) - s) // st
         return min(s + (r + 1) * st, 0x10000), open_
 
     def _own_end(self, ms, cuts, written, starts):  # pylint: disable=too-many-locals
         """``(end, proof)``: where the object of tables ``ms`` ends but for its index families:
-        the first of the next object's start or a pointer's base (``anchor``), a volatile
-        byte, an executed byte or (where its sites store none) another table's stored byte at
-        one of its fields or past its last record's last field, and its sites' code ranges
-        (``range``, whole records); else, where that ends it or the code bounds some site's
-        index on neither side, their value flow (``flow``)."""
+        past the last byte its stores write, the first of the next object's start or a
+        pointer's base (``anchor``), a volatile byte, an executed byte or (where its sites store
+        none) another table's stored byte at one of its fields or past its last record's last
+        field, and its sites' code ranges (``range``, whole records); else, where that ends it or
+        the code bounds some site's index on neither side, their value flow (``flow``)."""
         P = self.P
         s = min(self.tables[j].start for j in ms)
+        low = max(s + 1, *(self.tables[j].stored for j in ms))
         st = {self.tables[j].stride for j in ms}
         st = st.pop() if len(st) == 1 else 1
         sites = [k for j in ms for k in self.tables[j].sites]
         fields = {(self.site[k]["base"] - s) % st for k in sites}
-        out = [next((c for c in cuts if c[0] > s), (0x10000, "range", "the end of memory"))]
-        nxt = next((x for x in starts if x > s), None)
+        out = [next((c for c in cuts if c[0] >= low), (0x10000, "range", "the end of memory"))]
+        nxt = next((x for x in starts if x >= low), None)
         if nxt is not None:
             out.append((nxt, "anchor", f"the next table starts at ${nxt:04X}"))
-        code, open_ = self._bound(s, st, sites, False)
+        code, open_ = self._bound(s, st, sites, False, low)
         out.append((code, "range", "its sites' code index ranges end"))
         tail = code - st + max(fields) + 1
         limit = min(out)[0]
         stores = any(k[1] for k in sites)
         mine = set(ms)
-        for a in range(s + 1, limit + 1):
+        for a in range(low, limit + 1):
             if a >= tail or (a - s) % st in fields:
                 hit = None
                 if a in P.fixed:
@@ -743,11 +747,11 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
                 elif not stores and written.get(a, set()) - mine:
                     hit = ("written", f"${a:04X} is a store of another table")
                 if hit is not None:
-                    at = min(a, max(tail, s + 1))
+                    at = min(a, max(tail, low))
                     out.append((at, hit[0], hit[1] + (" past its last field" if at < a else "")))
                     break
         end, kind_, why = min(out, key=lambda c: (c[0], c[1] == "range"))
-        reach, _ = self._bound(s, st, sites, True)
+        reach, _ = self._bound(s, st, sites, True, low)
         if (open_ or kind_ == "range") and reach < end:
             return reach, {"kind": "flow", "at": reach, "detail": "its sites' value flow ends"}
         return end, {"kind": kind_, "at": end, "detail": why}
@@ -772,8 +776,9 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         """Give ``dom`` ``{table: (end, entries)}`` the domain of index family ``fam``'s arrays:
         the least of the gap between consecutive arrays and the members' extents ``own`` another
         thing ends. An end its sites' own indexes give (:data:`SITE_ENDS`) bounds those sites
-        only. A table holds the entries its runs index past that, up to the least extent one of
-        the family's sites overruns: none shows those indexes to be past the arrays."""
+        only. A table holds the entries its runs store, and those they index past that up to the
+        least extent one of the family's sites overruns: none shows those indexes to be past the
+        arrays."""
         arrays = [(s, j) for s, ts in zip(fam["starts"], fam["tables"]) for j in ts]
         lens = [own[j][0] - s for s, j in arrays if own[j][1]["kind"] not in SITE_ENDS]
         lens += [fam["gap"]] if fam["gap"] else []
@@ -789,7 +794,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
         ]
         for s, j in arrays:
             took = max(top[k] for k in self.tables[j].sites) - s
-            m = max(n, min([took, *past]))
+            m = max(n, min([took, *past]), self.tables[j].stored - s)
             if j not in dom or s + m > dom[j][0]:
                 dom[j] = (s + m, m)
 
@@ -1214,7 +1219,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             return list(mapped.presentation(self.mapped, self.mapped_fetches))
         out, taken = [], set()
         jumps = {tuple(base for _, base, _, _ in d["loads"]) for d in self.dispatch()}
-        image = self.P.memories[0]
+        image = self.P.mem
         code = footprint(self.P.f, image)[2]
         touched = observed(self.P.f, image, self.P.volatile)
         for lo, hi, n in self.splits():
@@ -1388,7 +1393,7 @@ def code_ranges(P):
     certified graph, the bytes of its instructions no store writes its only memory."""
     if P.f.slots is None:
         return {}
-    mem = P.memories[0]
+    mem = P.mem
     consts = {a: mem[a] for a in P.code if a not in P.stored}
     return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, P.volatile)))
 

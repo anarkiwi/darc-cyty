@@ -701,6 +701,27 @@ op:     LDX #0
 cnt:    !byte 0
 """
 
+#: Play stores a pointer it only jumps through.
+VECTOR = """
+play:   LDX cnt
+        LDA lo,X
+        STA vec
+        LDA hi,X
+        STA vec+1
+        LDA cnt
+        EOR #1
+        STA cnt
+        JMP (vec)
+one:    STA $C000
+        RTS
+two:    STA $C001
+        RTS
+vec:    !byte 0,0
+cnt:    !byte 0
+lo:     !byte <one,<two
+hi:     !byte >one,>two
+"""
+
 VOICES = """
 play:   LDX #0
         LDY $2030
@@ -964,5 +985,98 @@ level:  !byte 1,2,3
 gap:    !byte 9
 wave:   !byte 0,0,0,0
 out:    !byte 0,0,0,0
+end:
+"""
+
+#: A routine stores a counter at the entry ``at,Y`` picks of ``arr``, whose entries it reads
+#: back, and of what follows.
+_PICKED = """
+play:   LDY cnt
+        LDX at,Y
+wr:     INC arr,X
+        LDA arr,X
+        STA $C000
+{read}
+        INY
+        CPY #3
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+at:     !byte {at}
+arr:    !byte 0,0
+{after}
+end:
+"""
+#: The third entry stored is the first of two parallel arrays the code reads by another index.
+INTO_TABLE = _PICKED.format(
+    at="0,1,2",
+    read="""        TYA
+        AND #1
+        TAX
+        LDA nxt,X
+        STA $C001
+        LDA nxt+2,X
+        STA $C002""",
+    after="nxt:    !byte 0,0,0,0",
+)
+#: The third entry stored is an operand of code past the opcode after the array.
+INTO_OPERAND = _PICKED.format(
+    at="0,1,3",
+    read="        JSR nxt",
+    after="nxt:    LDA #0\n        STA $C001\n        RTS",
+)
+#: The third entry stored is a byte a pointer points at.
+INTO_POINTED = _PICKED.format(
+    at="0,1,2",
+    read="""        LDA #<nxt
+        STA $FB
+        LDA #>nxt
+        STA $FC
+        STY $FD
+        LDY #0
+        LDA ($FB),Y
+        STA $C001
+        LDY $FD""",
+    after="nxt:    !byte 0",
+)
+#: A counter stores three entries of an array and reads a one-entry one on into the code.
+INTO_DOMAIN = """
+play:   LDX cnt
+        LDA one,X
+        STA $C000
+wr:     STA arr,X
+        LDA arr,X
+        STA $C001
+        JMP next
+one:    !byte 1
+next:   INX
+        CPX #3
+        BNE keep
+        LDX #0
+keep:   STX cnt
+        RTS
+cnt:    !byte 0
+arr:    !byte 0,0,0
+end:
+"""
+#: Two-byte records stored at an index the song loads, the first also read at a constant one.
+INTO_RECORD = """
+play:   LDY cnt
+        LDX at,Y
+wr:     INC arr,X
+        LDX #0
+        LDA arr,X
+        STA $C000
+        INY
+        CPY #2
+        BNE keep
+        LDY #0
+keep:   STY cnt
+        RTS
+cnt:    !byte 0
+at:     !byte 0,2
+arr:    !byte 0,0,0,0
 end:
 """
