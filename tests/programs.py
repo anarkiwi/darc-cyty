@@ -701,6 +701,27 @@ op:     LDX #0
 cnt:    !byte 0
 """
 
+#: Play stores a pointer it only jumps through.
+VECTOR = """
+play:   LDX cnt
+        LDA lo,X
+        STA vec
+        LDA hi,X
+        STA vec+1
+        LDA cnt
+        EOR #1
+        STA cnt
+        JMP (vec)
+one:    STA $C000
+        RTS
+two:    STA $C001
+        RTS
+vec:    !byte 0,0
+cnt:    !byte 0
+lo:     !byte <one,<two
+hi:     !byte >one,>two
+"""
+
 VOICES = """
 play:   LDX #0
         LDY $2030
