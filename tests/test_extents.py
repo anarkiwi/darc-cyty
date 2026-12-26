@@ -133,13 +133,11 @@ def test_a_pointer_x_selects_ends_no_table_at_the_pointers():
 
 def test_an_array_play_stores_is_a_variable_entry_of_the_array_before_it():
     """A read one past an array into the next, which play stores, reaches a variable; the
-    store one past the second reaches song data."""
+    store one past the domain the two share is an entry of the second."""
     lay, lb = layout_of(S.STORES)
     over = {(r.pc, r.store): (r.past, r.reach) for r in lay.overruns()}
-    assert over == {
-        (lb["rd"], False): ([lb["dst"]], lb["dst"] + 1),
-        (lb["wr"], True): ([lb["after"]], lb["after"] + 1),
-    }
+    assert over == {(lb["rd"], False): ([lb["dst"]], lb["dst"] + 1)}
+    assert object_at(lay, lb["dst"])["end"] == lb["after"] + 1
     assert object_at(lay, lb["src"])["entries"] == [[lb["dst"], lb["dst"], "variable"]]
     assert lay.counts()["entries_variable"] == 1 and not lay.counts()["entries_data"]
 
@@ -280,12 +278,41 @@ def test_interleaved_fields_hold_the_views_of_their_later_records():
     assert {lay.of_site[k] for k in sites} == {lay.objects.index(o)}
 
 
-def test_an_index_that_may_land_on_the_next_array_makes_no_records():
-    """Where the code lets the index onto the next array's bytes, a store past the first array
-    proves no records: the arrays stay apart and the store overruns."""
+def test_an_array_stored_across_the_next_holds_it_whatever_the_code_lets_its_index_be():
+    """Where the code lets the index onto the next array's bytes, the runs' stores across it
+    still show one object."""
     lay, lb = layout_of(S.INTERLEAVED.replace("AND #$FC", "AND #$FE"))
-    assert object_at(lay, lb["lo"])["end"] == lb["hi"]
-    assert (lb["wl"], True) in {(r.pc, r.store) for r in lay.overruns()}
+    assert object_at(lay, lb["lo"])["end"] == lb["end"] and not lay.overruns()
+
+
+@pytest.mark.parametrize(
+    "src, last",
+    [
+        (S.INTO_TABLE, 2),
+        (S.INTO_OPERAND, 3),
+        (S.INTO_POINTED, 2),
+        (S.INTO_DOMAIN, 2),
+        (S.INTO_RECORD, 2),
+    ],
+    ids=["table", "executed", "pointer", "domain", "range"],
+)
+def test_no_evidence_ends_a_table_before_a_byte_its_runs_store(src, last):
+    """The start of another table, an executed byte, a pointer's base, an index family's domain
+    and a site's code range each end a table only past the last byte its runs store."""
+    lay, lb = layout_of(src)
+    site = (lb["wr"], True)
+    assert max(lay.site[site]["ix"]) == last
+    start, end, *_ = lay.extent(*site)
+    assert start == lb["arr"] and end > lb["arr"] + last
+    assert not [r for r in lay.overruns() if r.store]
+
+
+def test_a_store_into_a_volatile_byte_past_a_table_is_not_the_tables():
+    """An array ends at a volatile byte its stores reach: the byte is a device's."""
+    lay, lb = layout_of(S.STORES.replace("LDA after", "LDA src").replace("dst:", "*=$BFFD\ndst:"))
+    o = object_at(lay, lb["dst"])
+    assert (o["end"], o["proof"]["kind"]) == (IO[0], "volatile")
+    assert [(r.pc, r.past) for r in lay.overruns() if r.store] == [(lb["wr"], [IO[0]])]
 
 
 def test_an_array_holds_the_view_of_its_later_entries_its_stores_reach():

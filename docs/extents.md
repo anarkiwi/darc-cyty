@@ -57,6 +57,10 @@ The evidence bounds each table: its anchors, its sites' code index ranges and th
 certified runs take at its sites over every start state (value flow). What one run reached
 never bounds a table.
 
+A store the certified runs make through an index writes the table indexed. That is a fact and
+each end below an inference, so a table holds every byte its sites' runs store, up to a volatile
+byte or the stack page: nothing below ends it, or starts another object, before the last of them.
+
 - **Anchors.** Every table start is an anchor, and so is every `(zp),Y` pointer's base the
   facts give. A `(zp,X)` access has no base: its fact pairs hold the pointer's own address
   and its value, which steps through the data. A byte the code names only as an absolute operand is none: it may lie
@@ -66,18 +70,12 @@ never bounds a table.
   above its base, or an array of an index family whose starts no other table lies between
   that the flow does not read through into a further table, unless an array holding the table
   holds it too. Arrays of one family at different starts
-  are never one object. The certified stores of a table write its own bytes, so neither holds
-  of a table they reach across where theirs are records of a stride above one or *interleaved
-  fields* (the other is a view of some of the records), or where the code starts the other above
-  its base (a view of later entries). A read across either stays an overrun, which reads the same bytes. A table it does not hold ends the bytes it reaches, so an object's
-  tables are consecutive and every record field lies in one object.
-- **Interleaved fields.** Arrays of an index family of one-byte stride are fields of wider
-  records where the code takes their one index past the second's base but never to two values as
-  far apart as the bases, so neither reaches a byte of the other: `lo,Y` and `hi,Y`, four bytes
-  apart, over a record offset masked to a multiple of eight plus a voice below four. Only the code's
-  index range proves it, never the runs'.
-- **Own end.** An object ends at the earliest of: the next object's start or a pointer's base
-  (`anchor`); a volatile byte, the stack page or the end of memory; an executed byte
+  are never one object. Neither holds of a table inside the bytes the table's stores write, which
+  is a view of it. A read across either stays an overrun, which reads the same bytes. A table it
+  does not hold ends the bytes it reaches, so an object's tables are consecutive and every record
+  field lies in one object.
+- **Own end.** An object ends, past the last byte its runs store, at the earliest of: the next
+  object's start or a pointer's base (`anchor`); a volatile byte, the stack page or the end of memory; an executed byte
   (`executed`) or, where its sites store none, a byte another table's indexed store writes
   (`written`), each at one of its fields or past its last record's last field, cut back to its
   last record's fields; and the end of its sites' code index ranges, whole records (`range`).
@@ -88,10 +86,11 @@ never bounds a table.
   are one array (fields, next-entry views, offset views). The arrays of a family of one-byte
   stride share one index domain: as many entries as the shortest of the members' own extents
   another thing ends (an anchor, an executed, written or volatile byte) and the gap between
-  consecutive arrays' bases no other table starts between. An end a member's own sites'
-  indexes give (`range`, `flow`) says how far those sites go, not where the family's arrays
-  end, so it bounds no other member. A member the certified runs index past the domain holds
-  those entries too, up to the shortest own extent a site of the family overruns: an index no
+  consecutive arrays' bases no other table starts between and no store of the first crosses. An
+  end a member's own sites' indexes give (`range`, `flow`) says how far those sites go, not where the family's arrays
+  end, so it bounds no other member. A member holds the entries its runs store past the domain,
+  and one the certified runs index past it holds those entries too, up to the shortest own extent
+  a site of the family overruns: an index no
   site takes past an array's end is an entry's. A table ends
   one domain past its start where that comes before its own end (`parallel`). This
   requires distinct array starts and a shared domain that includes the start of every
@@ -175,9 +174,10 @@ Families of a wider stride index arrays of records already and make no type.
 
 ## Overruns
 
-An access of a site past its object's end overruns it. A store past it does nothing. A read
-past it reads what the original reads there: the object's *overrun entries*, from its end to
-the furthest byte its read sites' proven indexes reach (`Layout.reach`: the base plus the
+An access of a site past its object's end overruns it. A detected object holds every byte its
+runs store, so only a read overruns one (or a store into a volatile byte); a store past the end
+of a [declared table](#declared-tables) does nothing. A read past an end reads what the original
+reads there: the object's *overrun entries*, from its end to the furthest byte its read sites' proven indexes reach (`Layout.reach`: the base plus the
 greatest index of the code's range or, where less, the certified runs' over its copies; the
 latter is song data). Each overrun entry has a kind by the run facts (`Layout.kind`,
 `ENTRIES`):
@@ -202,7 +202,7 @@ entries per kind (`entries_<kind>`) and the objects some of whose entries are vo
 (`volatile_entries`). `json()` gives each object's `proof`, `begin`, `joined` and `entries`,
 each table's `start` and `end`, and the `volatile_entries`.
 
-A store past its object may be made or not, so no load takes the value it stores: a lift is
+A store past a declared table may be made or not, so no load takes the value it stores: a lift is
 given every overrunning store (deity-informant's `wholeprog.lift` `guarded`), and a later load
 of its address, by another site or the same index, reads memory.
 
@@ -231,7 +231,7 @@ runs may take only some of them. awhbitahl's `synth` reaches the others (docs/ce
 
 deity-informant prints each object as a named table or array from its start, its length the
 proven extent with its overrun entries, every read a plain index and every overrunning store
-made only inside the object; wherever play stores a byte of an overrun entry, a redundant assign
+made only inside the declared table; wherever play stores a byte of an overrun entry, a redundant assign
 mirrors it ([cgen](https://github.com/anarkiwi/deity-informant/blob/main/docs/cgen.md#table-extents)). Its replay against the original traces each
 difference to the overrunning sites ([validation](https://github.com/anarkiwi/deity-informant/blob/main/docs/cgen.md#validation)).
 

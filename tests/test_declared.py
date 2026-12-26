@@ -19,11 +19,8 @@ def table(start, end, **kw):
 def stores_tables(lb):
     """STORES' two arrays as detection finds them, with their overrunning sites."""
     return {
-        "tables": [table(lb["src"], lb["dst"]), table(lb["dst"], lb["after"])],
-        "overruns": [
-            {"pc": lb["rd"], "store": False, "table": lb["src"]},
-            {"pc": lb["wr"], "store": True, "table": lb["dst"]},
-        ],
+        "tables": [table(lb["src"], lb["dst"]), table(lb["dst"], lb["after"] + 1)],
+        "overruns": [{"pc": lb["rd"], "store": False, "table": lb["src"]}],
     }
 
 
@@ -71,6 +68,23 @@ def test_a_shorter_declared_table_reads_on_into_its_overrun_entries():
     assert lay.objects[0]["entries"] == [[lo + 2, ahi, "data"]]
     [r] = lay.overruns()
     assert (r.pc, r.past, r.reach) == (lb["lo"], [lo + 2, ahi], ahi + 1)
+
+
+def test_a_store_past_a_shorter_declared_table_overruns_it():
+    """A declared end stands where the runs store past it: the store is an overrun, a
+    diagnostic where overruns are declared and it is not."""
+    lay, lb = declared_of(
+        S.STORES,
+        lambda lb: {
+            "tables": [table(lb["src"], lb["dst"]), table(lb["dst"], lb["after"])],
+            "overruns": [{"pc": lb["rd"], "store": False, "table": lb["src"]}],
+        },
+    )
+    [r] = [r for r in lay.overruns() if r.store]
+    assert (r.pc, r.past, r.end) == (lb["wr"], [lb["after"]], lb["after"])
+    assert [(d["kind"], d["site"]) for d in lay.diagnostics] == [
+        ("undeclared", extents.label(lb["wr"], True))
+    ]
 
 
 def test_a_record_table_reads_on_past_its_last_record():
