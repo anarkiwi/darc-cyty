@@ -11,6 +11,8 @@ from bisect import bisect_left, insort
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from awhbitahl.facts import footprint, song_data
 from cloudchaymber import ranges
 from cloudchaymber.flow import memory, program, semantics
@@ -105,6 +107,21 @@ class Flow:
         self.tags = {n: set(ts) for n, ts in tags.items()}
 
 
+def executed_image(facts, images):
+    """The first of the start ``images`` with each instruction that image does not hold as run,
+    its byte none the ``fetches`` of ``facts`` have there, as the first image that does holds
+    it."""
+    mem = np.stack([np.frombuffer(bytes(m), np.uint8) for m in images])
+    out = mem[0].copy()
+    for pc in sorted(facts.executed & (facts.fetches or {}).keys()):
+        held = np.isin(mem[:, pc], list(facts.fetches[pc]))
+        if held.any() and not held[0]:
+            of = mem[held.argmax()]
+            at = np.arange(pc, pc + semantics.role(int(of[pc])).len) & 0xFFFF
+            out[at] = of[at]
+    return out.tobytes()
+
+
 class Program(program.Program):
     """The certified runs of ``facts`` as cloudchaymber's ``flow.program.Program`` (their
     forms, graph and reaching definitions), its stored and code bytes awhbitahl's footprint,
@@ -113,7 +130,7 @@ class Program(program.Program):
 
     def __init__(self, facts, images, entries, volatile=(), names=None):
         # pylint: disable=too-many-arguments,too-many-positional-arguments
-        mem = bytes(images[0])
+        mem = executed_image(facts, images)
         _, stored, code = footprint(facts, mem)
         flow = facts
         if facts.slots is None:
@@ -125,7 +142,8 @@ class Program(program.Program):
                 fetches=facts.fetches,
                 slots={},
             )
-        super().__init__(flow, images, entries, volatile, stored, code)
+        super().__init__(flow, [mem, *images[1:]], entries, volatile, stored, code)
+        self.memories[0] = bytes(images[0])
         self.f = facts
         self.bases = facts.bases or {}
         self.names = {}
@@ -1201,7 +1219,7 @@ class Layout:  # pylint: disable=too-many-instance-attributes,too-many-public-me
             return list(mapped.presentation(self.mapped, self.mapped_fetches))
         out, taken = [], set()
         jumps = {tuple(base for _, base, _, _ in d["loads"]) for d in self.dispatch()}
-        image = self.P.memories[0]
+        image = self.P.mem
         code = footprint(self.P.f, image)[2]
         touched = observed(self.P.f, image, self.P.volatile)
         for lo, hi, n in self.splits():
@@ -1375,7 +1393,7 @@ def code_ranges(P):
     certified graph, the bytes of its instructions no store writes its only memory."""
     if P.f.slots is None:
         return {}
-    mem = P.memories[0]
+    mem = P.mem
     consts = {a: mem[a] for a in P.code if a not in P.stored}
     return ranges.index_ranges(ranges.Code(P.graph.called(), memory.CodeOnly(consts, P.volatile)))
 

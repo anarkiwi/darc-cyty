@@ -39,7 +39,8 @@ graph, with the bytes of the instructions no store writes as the only memory.
 `Program` is cloudchaymber's `flow.program.Program`
 ([flow](https://github.com/anarkiwi/cloudchaymber/blob/main/docs/flow.md#programs)) over the
 bytes play stores and the bytes of its instructions (`stored`, `code`) from awhbitahl's
-`facts.footprint`: each executed instruction decoded in each form its fetches held, with its
+`facts.footprint`: each executed instruction decoded in each form its fetches held, its bytes
+those of the first start image holding one of them (`executed_image`), with its
 accesses at the locations the facts give, and reaching definitions over the executed edges, an
 exit reaching each entry through memory only, a branch on a register's zero taking the edge
 where it is zero with that register a literal zero. darc-cyty's adds the song data

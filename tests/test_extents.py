@@ -4,6 +4,7 @@ index family, records), block sweeps and overrun entries by kind."""
 
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -511,3 +512,26 @@ def test_combined_fields_cannot_join_views_across_executed_code():
     lay, lb = layout_of(S.EXECUTED_GAP)
     assert object_at(lay, lb["other"])["end"] == lb["other"] + 1
     assert object_at(lay, lb["tab"])["end"] <= lb["other"]
+
+
+def test_code_is_read_from_a_start_image_that_ran_it():
+    """An instruction whose first start image holds none of the opcodes the runs fetched there is
+    decoded from the image that does: its base is that image's operand."""
+    src = """
+play:   LDX #$02
+at:     LDA tab,X
+        STA $C002
+        RTS
+tab:    !byte 1,2,3
+"""
+    second, lb = assemble(src)
+    first = bytearray(second)
+    first[lb["at"] : lb["at"] + 3] = bytes([0xEA, 0xEA, 0xEA])
+    facts = replace(certify(second, lb), fetches={lb["at"]: frozenset({0xBD})})
+    images = [bytes(first), second]
+    assert extents.executed_image(facts, images) == second
+    P = extents.Program(facts, images, [lb["play"]], [IO])
+    assert [v["mode"] for v in P.insn[lb["at"]]] == ["absx"]
+    lay = extents.layout(facts, images, [lb["play"]], [IO], names, {})
+    assert object_at(lay, lb["tab"])["start"] == lb["tab"]
+    assert P.memories == images
